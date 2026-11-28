@@ -81,7 +81,7 @@ TEST_F({{suite_class}}, {{method}}) {
 {{/epsilon}}
 {{/fields}}
 {{#vectors}}
-  EXPECT_{{#contains}}CONTAINS{{/contains}}{{^contains}}NOT_CONTAINS{{/contains}}({{var_name}}->{{path}}{{#elements}},
+  EXPECT_{{check}}({{var_name}}->{{path}}{{#elements}},
     [](const auto& item) { return {{expr}}; }{{/elements}});
 {{/vectors}}
 {{/is_expect_send}}

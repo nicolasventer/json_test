@@ -47,9 +47,13 @@ type FieldView = {
 	is_resize: boolean;
 };
 
+type ListKind = "contains" | "not_contains" | "eq" | "ne";
+
+type VectorCheck = "CONTAINS" | "NOT_CONTAINS" | "LIST_NE";
+
 type VectorView = {
 	path: string;
-	contains: boolean;
+	check: VectorCheck;
 	elements: Array<{ expr: string }>;
 };
 
@@ -263,14 +267,69 @@ function itemAccess(elementPath: string, fieldPath: string): string {
 	return `item.${cppMemberPath(fieldPath.slice(elementPath.length + 1))}`;
 }
 
-// Recognizes contains or not_contains.
-// Any other array is left to the caller.
-function vectorKind(value: any, where: string): "contains" | "not_contains" | undefined {
+// Tells a nested list apart from a scalar comparator.
+function isNestedList(value: any, where: string): boolean {
+	return Array.isArray(value) && (vectorKind(value, where) !== undefined || !isComparatorOp(value[0]));
+}
+
+// Recognizes a list operator.
+// = and != with a scalar stay leaf comparisons and return undefined.
+function vectorKind(value: any, where: string): ListKind | undefined {
 	if (!Array.isArray(value) || value.length === 0) return undefined;
 	const op = value[0];
-	if (op !== "contains" && op !== "not_contains") return undefined;
-	if (value.length !== 2 || !Array.isArray(value[1])) fail(`${where}: ${op} attend un tableau`);
-	return op;
+	if (op === "contains" || op === "not_contains") {
+		if (value.length !== 2 || !Array.isArray(value[1])) fail(`${where}: ${op} attend un tableau`);
+		return op;
+	}
+	if (op !== "=" && op !== "!=") return undefined;
+	if (!Array.isArray(value[1])) return undefined;
+	if (value.length !== 2) fail(`${where}: ${op} attend un tableau`);
+	return op === "=" ? "eq" : "ne";
+}
+
+// Writes the operator name in an error.
+function listOpName(kind: ListKind): string {
+	if (kind === "eq") return "=";
+	if (kind === "ne") return "!=";
+	return kind;
+}
+
+// Maps a list check to the C++ macro that keeps one predicate per element.
+function vectorCheck(kind: Exclude<ListKind, "eq">): VectorCheck {
+	if (kind === "contains") return "CONTAINS";
+	if (kind === "not_contains") return "NOT_CONTAINS";
+	return "LIST_NE";
+}
+
+// Appends one ordered-equality leaf.
+// A nested list is rejected. A comparator stays a scalar leaf.
+function appendEqualityLeaf(fields: FieldView[], value: any, fieldPath: string, enumFieldMap: Record<string, string>, where: string): void {
+	if (isPlainObject(value)) {
+		for (const [key, child] of Object.entries(value)) {
+			if (key === "$comment") fail(`${where}: "$comment" n'est pas admis dans un objet imbriqué`);
+			appendEqualityLeaf(fields, child, `${fieldPath}.${key}`, enumFieldMap, where);
+		}
+		return;
+	}
+	if (isNestedList(value, where)) fail(`${where}: vecteur dans un élément de vecteur`);
+	fields.push(toField(fieldPath, value, enumFieldMap, where));
+}
+
+// Appends an ordered list equality as one size check and one expect per leaf.
+// An empty element object adds no leaf. An empty list checks the size alone.
+function appendListEquality(fields: FieldView[], fieldPath: string, elements: any[], enumFieldMap: Record<string, string>, where: string): void {
+	fields.push({
+		path: `${cppMemberPath(fieldPath)}.size()`,
+		value: String(elements.length),
+		isEnum: false,
+		operator: "EQ",
+		epsilon: "",
+		integer_near: false,
+		is_resize: false,
+	});
+	elements.forEach((element, index) => {
+		appendEqualityLeaf(fields, element, `${fieldPath}.${index}`, enumFieldMap, `${where}[${index}]`);
+	});
 }
 
 // Builds the predicate of one vector element.
@@ -286,15 +345,15 @@ function elementExpr(element: any, elementPath: string, enumFieldMap: Record<str
 					walk(child, fieldPath);
 					continue;
 				}
-				if (Array.isArray(child) && !isComparatorOp(child[0])) fail(`${where}: vecteur dans un élément de vecteur`);
+				if (isNestedList(child, where)) fail(`${where}: vecteur dans un élément de vecteur`);
 				parts.push(cppExpr(itemAccess(elementPath, fieldPath), readLeaf(fieldPath, child, enumFieldMap, where)));
 			}
 		};
 		walk(element, elementPath);
 		return parts.length === 0 ? "true" : parts.join(" && ");
 	}
+	if (isNestedList(element, where)) fail(`${where}: vecteur dans un élément de vecteur`);
 	if (Array.isArray(element)) {
-		if (!isComparatorOp(element[0])) fail(`${where}: vecteur dans un élément de vecteur`);
 		return cppExpr("item", readLeaf(elementPath, element, enumFieldMap, where));
 	}
 	return cppExpr("item", readLeaf(elementPath, element, enumFieldMap, where));
@@ -316,6 +375,7 @@ function commentLines(value: any, where: string): string[] {
 
 // Walks the data object of a receive or an expect_send.
 // assign is true for receive: a JSON array is a vector of exact values.
+// In expect_send, a bare array is an ordered equality.
 // Skips a root $comment. A $comment inside a nested object is an error.
 function collectFields(value: any, enumFieldMap: Record<string, string>, where: string, assign: boolean): { fields: FieldView[]; vectors: VectorView[] } {
 	if (!isPlainObject(value)) fail(`${where}: objet attendu`);
@@ -337,12 +397,16 @@ function collectFields(value: any, enumFieldMap: Record<string, string>, where: 
 			if (Array.isArray(child)) {
 				const kind = vectorKind(child, fieldWhere);
 				if (kind !== undefined) {
-					if (assign) fail(`${fieldWhere}: ${kind} n'est pas admis dans un receive`);
+					if (assign) fail(`${fieldWhere}: ${listOpName(kind)} n'est pas admis dans un receive`);
 					if (inVector) fail(`${fieldWhere}: vecteur dans un élément de vecteur`);
+					if (kind === "eq") {
+						appendListEquality(fields, fieldPath, child[1], enumFieldMap, fieldWhere);
+						continue;
+					}
 					const elements = child[1] as any[];
 					vectors.push({
 						path: cppMemberPath(fieldPath),
-						contains: kind === "contains",
+						check: vectorCheck(kind),
 						elements: elements.map((element, index) => ({
 							expr: elementExpr(element, `${fieldPath}.${index}`, enumFieldMap, `${fieldWhere}[${index}]`),
 						})),
@@ -350,8 +414,11 @@ function collectFields(value: any, enumFieldMap: Record<string, string>, where: 
 					continue;
 				}
 				if (!isComparatorOp(child[0])) {
-					if (!assign) fail(`${fieldWhere}: contains ou not_contains attendu`);
 					if (inVector) fail(`${fieldWhere}: vecteur dans un élément de vecteur`);
+					if (!assign) {
+						appendListEquality(fields, fieldPath, child, enumFieldMap, fieldWhere);
+						continue;
+					}
 					fields.push({
 						path: cppMemberPath(fieldPath),
 						value: String(child.length),

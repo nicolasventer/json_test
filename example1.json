@@ -85,6 +85,20 @@
         }],
         ["expect_send", "/device/measure/status", {
           "samples": ["not_contains", [ { "level": "INFO" } ]]
+        }],
+        ["expect_send", "/device/measure/status", {
+          "$comment": "Même longueur et même ordre",
+          "samples": ["=", [
+            { "level": "WARN", "value": 30.5 },
+            { "level": "FAULT", "value": 40 }
+          ]]
+        }],
+        ["expect_send", "/device/measure/status", {
+          "$comment": "L'ordre inverse n'est pas égal",
+          "samples": ["!=", [
+            { "level": "FAULT", "value": 40 },
+            { "level": "WARN", "value": 30.5 }
+          ]]
         }]
       ]
     }

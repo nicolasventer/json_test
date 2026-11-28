@@ -105,19 +105,7 @@ Dans `receive`, la liste s'écrit par ses éléments, dans l'ordre des cases. Ch
 ["receive", "config", { "probe": { "kind": "TEMP" }, "limits": [{ "level": "WARN", "value": 30.5 }, { "level": "FAULT", "value": 40 }] }]
 ```
 
-Dans `expect_send`, la liste s'écrit avec `contains` ou `not_contains`. L'opérateur `=` reste celui des scalaires, décrit à la section 5.2.
-
-`contains` vérifie que chaque élément listé correspond à un élément réel distinct. L'ordre n'est pas lu. Un objet listé suit la comparaison partielle de la section 5.1 : les champs en plus de l'élément réel sont admis, et les opérateurs de la section 5.2 s'appliquent à ses feuilles. Les éléments réels en plus sont admis. Un élément réel ne sert qu'une fois. `["contains", []]` réussit.
-
-`not_contains` vérifie qu'aucun élément listé n'est présent. La comparaison des objets est la même. `["not_contains", []]` réussit.
-
-```json
-["expect_send", "measure", { "samples": ["contains", [{ "level": "FAULT", "value": ["~=", 40, 0.1] }, { "level": "WARN", "value": [">=", 30] }]] }]
-```
-
-```json
-["expect_send", "measure", { "samples": ["not_contains", [{ "level": "INFO" }]] }]
-```
+Dans `expect_send`, la liste est comparée avec les opérateurs de la section 5.2.2.
 
 Une liste dans un élément de liste n'est pas admise.
 
@@ -139,7 +127,9 @@ Par exemple, `{ "status": "READY" }` correspond à `{ "status": "READY", "temper
 
 ### 5.2 Opérateurs de comparaison
 
-Par défaut, une valeur scalaire est comparée par égalité. Une paire opérateur-valeur peut être utilisée pour une autre comparaison. L'opérateur `~=` prend un second paramètre, le seuil.
+#### 5.2.1 Scalaires
+
+Par défaut, une valeur scalaire est comparée par égalité. La valeur écrite après `:` est cette égalité. Une paire opérateur-valeur peut être utilisée pour une autre comparaison. L'opérateur `~=` prend un second paramètre, le seuil.
 
 | Opérateur | Signification            |
 | --------- | ------------------------ |
@@ -162,6 +152,60 @@ Exemple :
 ```
 
 L'opérateur est appliqué au champ correspondant. Avec `~=`, la valeur observée est approximativement égale à la valeur attendue lorsque la différence absolue est inférieure ou égale au seuil. Le seuil est un nombre positif ou nul. Dans l'exemple, la température doit être comprise entre 24,5 et 25,5.
+
+#### 5.2.2 Listes
+
+Dans `expect_send`, une liste se compare avec un opérateur. Le tableau placé directement après `:` est l'égalité `=`.
+
+| Opérateur      | Signification                     |
+| -------------- | --------------------------------- |
+| `=`            | Égal à                            |
+| `!=`           | Différent de                      |
+| `contains`     | Contient                          |
+| `not_contains` | Ne contient pas                   |
+
+Un objet listé suit la comparaison partielle de la section 5.1 : les champs en plus de l'élément réel sont admis, et les opérateurs de la section 5.2.1 s'appliquent à ses feuilles.
+
+Opérateur `=`
+
+- même longueur et même ordre
+- la case `i` est comparée à l'élément `i`
+- `["=", []]` réussit seulement si la liste réelle est vide
+
+Opérateur `!=`
+
+- la comparaison `=` échoue
+
+Opérateur `contains`
+
+- chaque élément listé correspond à un élément réel distinct
+- l'ordre n'est pas lu
+- les éléments réels en plus sont admis
+- un élément réel ne sert qu'une fois
+- `["contains", []]` réussit
+
+Opérateur `not_contains`
+
+- aucun élément listé n'est présent
+- `["not_contains", []]` réussit
+
+Une paire opérateur-valeur, comme `["=", "READY"]` ou `[">", 20]`, reste une comparaison scalaire, décrite à la section 5.2.1.
+
+```json
+["expect_send", "measure", { "samples": [{ "level": "FAULT", "value": ["~=", 40, 0.1] }, { "level": "WARN", "value": [">=", 30] }] }]
+```
+
+```json
+["expect_send", "measure", { "samples": ["!=", [{ "level": "INFO" }]] }]
+```
+
+```json
+["expect_send", "measure", { "samples": ["contains", [{ "level": "FAULT", "value": ["~=", 40, 0.1] }, { "level": "WARN", "value": [">=", 30] }]] }]
+```
+
+```json
+["expect_send", "measure", { "samples": ["not_contains", [{ "level": "INFO" }]] }]
+```
 
 ### 5.3 `expect_send`
 
@@ -337,7 +381,7 @@ Le champ `$comment` reste admis. Il documente l'objet et n'est pas un champ du m
 ["expect_send", "can_state", { "id": "ENGINE", "start": 4, "data": [">=", "1011"] }]
 ```
 
-`expect_send` accepte sur `id` et `data` les opérateurs de comparaison de la section 5.2. `start` indique le bit de départ.
+`expect_send` accepte sur `id` et `data` les opérateurs de comparaison de la section 5.2.1. `start` indique le bit de départ.
 
 Pour un message CAN, `expect_not_send` prend un objet en paramètre supplémentaire. La forme générale reste `["expect_not_send", topic]`.
 

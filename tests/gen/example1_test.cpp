@@ -182,6 +182,22 @@ TEST_F(SuiteDispositif, SondesEtSeuils) {
   ASSERT_NE(data_out_2, nullptr) << "aucun message \"/device/measure/status\" envoyé";
   EXPECT_NOT_CONTAINS(data_out_2->samples,
     [](const auto& item) { return item.level == EAlarmLevel::INFO; });
+
+  // Même longueur et même ordre
+  const MeasureStatus* data_out_3 = module.expect.find_as<MeasureStatus>("/device/measure/status");
+  ASSERT_NE(data_out_3, nullptr) << "aucun message \"/device/measure/status\" envoyé";
+  EXPECT_EQ(data_out_3->samples.size(), 2);
+  EXPECT_EQ(data_out_3->samples[0].level, EAlarmLevel::WARN);
+  EXPECT_EQ(data_out_3->samples[0].value, 30.5);
+  EXPECT_EQ(data_out_3->samples[1].level, EAlarmLevel::FAULT);
+  EXPECT_EQ(data_out_3->samples[1].value, 40);
+
+  // L'ordre inverse n'est pas égal
+  const MeasureStatus* data_out_4 = module.expect.find_as<MeasureStatus>("/device/measure/status");
+  ASSERT_NE(data_out_4, nullptr) << "aucun message \"/device/measure/status\" envoyé";
+  EXPECT_LIST_NE(data_out_4->samples,
+    [](const auto& item) { return item.level == EAlarmLevel::FAULT && item.value == 40; },
+    [](const auto& item) { return item.level == EAlarmLevel::WARN && item.value == 30.5; });
 }
 
 }  // namespace

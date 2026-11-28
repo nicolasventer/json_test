@@ -5,19 +5,23 @@
 #include <vector>
 
 template <class Container, class... Preds>
-bool VectorContainsAll(const Container& actual, Preds... preds) {
+bool VectorContains(size_t& out_index, const Container& actual, Preds... preds) {
   std::vector<char> used(actual.size(), 0);
+  size_t index = 0;
   bool ok = true;
   auto take = [&](auto pred) {
+    if (!ok) return;
     for (size_t i = 0; i < actual.size(); ++i) {
       if (used[i] == 0 && pred(actual[i])) {
         used[i] = 1;
-        return true;
+        ++index;
+        return;
       }
     }
-    return false;
+    out_index = index;
+    ok = false;
   };
-  ((ok = ok && take(preds)), ...);
+  (take(preds), ...);
   return ok;
 }
 
@@ -36,5 +40,24 @@ bool VectorContainsNone(const Container& actual, Preds... preds) {
   return !found;
 }
 
-#define EXPECT_CONTAINS(...) EXPECT_TRUE(VectorContainsAll(__VA_ARGS__))
+template <class Container, class... Preds>
+bool VectorEquals(const Container& actual, Preds... preds) {
+  if (actual.size() != sizeof...(preds)) return false;
+  bool ok = true;
+  size_t index = 0;
+  auto check = [&](auto pred) {
+    if (!pred(actual[index])) ok = false;
+    ++index;
+  };
+  (check(preds), ...);
+  return ok;
+}
+
+#define EXPECT_CONTAINS(...)                                                                 \
+  do {                                                                                       \
+    size_t missing_index = 0;                                                                \
+    EXPECT_TRUE(VectorContains(missing_index, __VA_ARGS__))                                  \
+        << "l'élément d'index " << missing_index << " n'est pas contenu";                    \
+  } while (0)
 #define EXPECT_NOT_CONTAINS(...) EXPECT_TRUE(VectorContainsNone(__VA_ARGS__))
+#define EXPECT_LIST_NE(...) EXPECT_FALSE(VectorEquals(__VA_ARGS__))

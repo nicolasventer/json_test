@@ -19,4 +19,3 @@
 -Ilibs/timer
 -Ilibs/enum_ostream
 -Ibuild/_deps/googletest-src/googletest/include
--Ibuild/_deps/cpp-terminal-src

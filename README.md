@@ -11,7 +11,7 @@ Projet C++17 qui simule un dispositif et vérifie les messages qu'il émet.
 - CMake 3.16 ou plus récent
 - un compilateur C++17
 
-GoogleTest 1.15.2 et [cpp-terminal](https://github.com/jupyter-xeus/cpp-terminal/tree/master) (branche `master`) sont téléchargés par CMake (FetchContent) lors de la première configuration. Cette étape a besoin d'un accès réseau.
+GoogleTest 1.15.2 est téléchargé par CMake (FetchContent) lors de la première configuration. Cette étape a besoin d'un accès réseau.
 
 ## Compiler
 
@@ -30,14 +30,14 @@ Cela produit la bibliothèque `json_test`, l'exécutable `json_test_app` et le b
 .\build\Debug\json_test_app.exe
 ```
 
-Le programme a besoin d'un terminal (TTY) et tourne en temps réel. Au démarrage, il affiche les touches :
+Le programme tourne en temps réel. Au démarrage, il affiche les commandes, chacune validée par Entrée :
 
 - `a` envoie la commande `START`
 - `b` envoie la config (`interval_ms` 100, `threshold` 30.5)
-- Tab réaffiche ces touches
-- Échap quitte
+- Entrée seul réaffiche ces commandes
+- `q`, ou la fin du flux, quitte
 
-Toute autre touche affiche `receive unknown key` suivi du nom de la touche (`c`, `Space`, `Left Arrow`…), et non de son code numérique.
+Toute autre ligne affiche `receive unknown line` suivi du texte saisi.
 
 Les messages `state`, `measure` et `alarm` du dispositif s'affichent sur la sortie standard.
 

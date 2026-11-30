@@ -1,0 +1,54 @@
+#pragma once
+
+#include "console_module.hpp"
+#include "console_types.hpp"
+#include "device_logic.hpp"
+#include "jwrap/jwrap.hpp"
+
+#include <chrono>
+#include <cstddef>
+#include <optional>
+#include <string>
+#include <vector>
+
+struct CommandResult
+{
+	std::string error_message;
+	bool bQuit = false;
+	bool bStop = false;
+	std::size_t index = static_cast<std::size_t>(-1);
+	std::optional<std::chrono::milliseconds> period;
+};
+
+struct ProgramOptions
+{
+	std::size_t history = 5;
+	std::size_t messages = 15;
+	std::optional<std::string> out_path;
+};
+
+// Fills message_str and receiveMessage from the JSON value and topicReceiveMap.
+// The received line is written before onReceive, so sends from the logic follow it.
+void updateConsoleEntry(ConsoleEntry& entry, const jw::Value& message_value, LineLog& messages);
+
+// Clears the screen, prints the commands, the list, the history, the message log when show_messages
+// is set, then error_message when it is not empty.
+void redraw(const std::vector<ConsoleEntry>& entries,
+	const std::string& error_message,
+	const LineLog& command_history,
+	const LineLog& message_log,
+	bool show_messages);
+
+// Turns the line into a CommandResult, without sending or touching the timer.
+CommandResult handleCommand(const std::string& line, std::size_t entry_count);
+
+// Sends, arms the repeat, or stops it, then appends the command line to the history.
+void applyCommand(ConsoleEntry& entry,
+	const CommandResult& result,
+	const std::string& line,
+	DeviceLogic& logic,
+	Timer& timer,
+	LineLog& command_history);
+
+// Reads -h <historique>, -m <messages>, and -o <fichier>. A missing limit keeps its default.
+std::optional<ProgramOptions> parseProgramOptions(int argc, char** argv);

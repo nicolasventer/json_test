@@ -30,6 +30,7 @@ enable_testing()
 
 add_library(json_test
   src/gen/console_module.cpp
+  src/gen/console_main.cpp
   src/device_logic.cpp
   src/utils/time.cpp
   src/utils/str.cpp

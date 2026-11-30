@@ -1,8 +1,27 @@
 #include "console_module.hpp"
 
-#include <iostream>
+#include "console_types.hpp"
+#include "jwrap/jwrap.hpp"
+#include "utils/time.hpp"
 
-ConsoleModule::ConsoleModule(IModuleLogic& logic) : logic_(logic) { logic_.setModule(*this); }
+#include <iomanip>
+
+namespace {
+
+template <typename T>
+void writeSent(std::ostream& out, const char* topic, const T& message) {
+  const std::ios::fmtflags flags = out.flags();
+  out << '[' << util::time::getLocalTimeStr() << "] >>> " << std::left << std::setw(static_cast<int>(kMessageTopicWidth))
+      << topic;
+  out.flags(flags);
+  out << " - " << jw::stringify(jw::to_value(message)) << std::endl;
+}
+
+}  // namespace
+
+ConsoleModule::ConsoleModule(IModuleLogic& logic, std::ostream& messages) : logic_(logic), messages_(messages) {
+  logic_.setModule(*this);
+}
 
 Timer& ConsoleModule::getTimer() { return timer_; }
 
@@ -11,17 +30,17 @@ IModuleLogic& ConsoleModule::getLogic() { return logic_; }
 void ConsoleModule::Start() { timer_.startReal(); }
 
 void ConsoleModule::sendDeviceStatusStatus(const StatusStatus& message) {
-  std::cout << "status " << message.status << ' ' << message.uptime_ms << std::endl;
+  writeSent(messages_, kTopicStatusStatus, message);
 }
 
 void ConsoleModule::sendDeviceMeasureStatus(const MeasureStatus& message) {
-  std::cout << "measure " << message.temperature << ' ' << message.humidity << std::endl;
+  writeSent(messages_, kTopicMeasureStatus, message);
 }
 
 void ConsoleModule::sendDeviceAlarmStatus(const AlarmStatus& message) {
-  std::cout << "alarm " << message.level << ' ' << message.code << std::endl;
+  writeSent(messages_, kTopicAlarmStatus, message);
 }
 
 void ConsoleModule::sendDeviceCanMessageStatus(const CanMessageStatus& message) {
-  std::cout << "can " << message.id_code << ' ' << message.data << std::endl;
+  writeSent(messages_, kTopicCanMessageStatus, message);
 }

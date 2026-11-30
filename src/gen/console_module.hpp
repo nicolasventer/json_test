@@ -3,9 +3,11 @@
 #include "IModule.hpp"
 #include "Timer.hpp"
 
+#include <ostream>
+
 class ConsoleModule : public IModule {
  public:
-  explicit ConsoleModule(IModuleLogic& logic);
+  ConsoleModule(IModuleLogic& logic, std::ostream& messages);
 
   Timer& getTimer() override;
   IModuleLogic& getLogic() override;
@@ -19,4 +21,5 @@ class ConsoleModule : public IModule {
  private:
   Timer timer_;
   IModuleLogic& logic_;
+  std::ostream& messages_;
 };

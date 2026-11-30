@@ -2,21 +2,22 @@
 #include "Timer.hpp"
 #include "async_call.hpp"
 #include "console_module.hpp"
+#include "console_types.hpp"
 #include "device_logic.hpp"
 #include "jwrap/jwrap.hpp"
 #include "types.hpp"
+#include "utils/str.hpp"
+#include "utils/time.hpp"
 
 #include <algorithm>
 #include <cctype>
 #include <chrono>
-#include <concepts>
 #include <cstddef>
 #include <exception>
 #include <functional>
 #include <iomanip>
 #include <iostream>
 #include <map>
-#include <memory>
 #include <optional>
 #include <sstream>
 #include <stdexcept>
@@ -25,40 +26,19 @@
 #include <variant>
 #include <vector>
 
-template <typename T> struct ConsoleMessage
-{
-	std::string topic;
-	std::optional<std::string> alias;
-	T message;
-	std::string message_str;
-	std::function<void(IModuleLogic&)> receiveMessage;
-	std::optional<std::chrono::milliseconds> period;
-	std::unique_ptr<Timer::TaskHandle> repeat;
-};
-
-using ConsoleEntry = std::variant<ConsoleMessage<CmdCommand>, ConsoleMessage<ConfigStatus>, ConsoleMessage<CanMessageCommand>>;
-
-JW_JSON_OBJECT(ConsoleMessage<CmdCommand>, topic, alias, message)
-JW_JSON_OBJECT(ConsoleMessage<ConfigStatus>, topic, alias, message)
-JW_JSON_OBJECT(ConsoleMessage<CanMessageCommand>, topic, alias, message)
-
-// clang-format off
-JW_JSON_VARIANT_TAG(ConsoleEntry, topic, /device/cmd/command, /device/config/status, /device/can_message/command)
-// clang-format on
-
 namespace
 {
 
 	using TopicReceive = std::function<void(IModuleLogic&, ConsoleEntry&)>;
 
-	const std::map<std::string, TopicReceive> topicReceive = {
-		{"/device/cmd/command",
+	const std::map<std::string, TopicReceive> topicReceiveMap = {
+		{kTopicCmdCommand,
 			[](IModuleLogic& logic, ConsoleEntry& entry)
 			{ logic.onReceiveDeviceCmdCommand(std::get<ConsoleMessage<CmdCommand>>(entry).message); }},
-		{"/device/config/status",
+		{kTopicConfigStatus,
 			[](IModuleLogic& logic, ConsoleEntry& entry)
 			{ logic.onReceiveDeviceConfigStatus(std::get<ConsoleMessage<ConfigStatus>>(entry).message); }},
-		{"/device/can_message/command",
+		{kTopicCanMessageCommand,
 			[](IModuleLogic& logic, ConsoleEntry& entry)
 			{ logic.onReceiveDeviceCanMessageCommand(std::get<ConsoleMessage<CanMessageCommand>>(entry).message); }},
 	};
@@ -72,66 +52,33 @@ namespace
 		std::optional<std::chrono::milliseconds> period;
 	};
 
-	template <typename T>
-	concept StampIsUint64 = requires(T& message) {
-		requires std::same_as<std::remove_cv_t<decltype(message.stamp)>, uint64_t>;
-	};
+	// Width shared by the entry list and the command history.
+	constexpr std::size_t kLabelWidth = 40;
 
-	// Writes milliseconds since the Unix epoch when stamp is uint64_t.
-	template <typename T>
-	void assignStamp(T& message)
-	{
-		if constexpr (StampIsUint64<T>)
-		{
-			message.stamp = static_cast<uint64_t>(
-				std::chrono::duration_cast<std::chrono::milliseconds>(
-					std::chrono::system_clock::now().time_since_epoch())
-					.count());
-		}
-	}
-
-	// Strips leading and trailing whitespace.
-	std::string trim(std::string text)
-	{
-		const auto not_space = [](char c) { return std::isspace(static_cast<unsigned char>(c)) == 0; };
-		text.erase(text.begin(), std::find_if(text.begin(), text.end(), not_space));
-		text.erase(std::find_if(text.rbegin(), text.rend(), not_space).base(), text.end());
-		return text;
-	}
-
-	// Limits text to the column width, ending with "..." when it overflows.
-	std::string fit(std::string text, std::size_t width)
-	{
-		if (text.size() <= width)
-		{
-			return text;
-		}
-		if (width <= 3)
-		{
-			return text.substr(0, width);
-		}
-		text.resize(width - 3);
-		text += "...";
-		return text;
-	}
-
-	// Fills message_str and receiveMessage from the JSON value and topicReceive.
-	void updateConsoleEntry(ConsoleEntry& entry, const jw::Value& message_value)
+	// Fills message_str and receiveMessage from the JSON value and topicReceiveMap.
+	// The received line is written before onReceive, so sends from the logic follow it.
+	void updateConsoleEntry(ConsoleEntry& entry, const jw::Value& message_value, std::ostream& messages)
 	{
 		std::visit(
 			[&](auto& alternative)
 			{
 				alternative.message_str = jw::stringify(message_value["message"]);
-				const auto found = topicReceive.find(alternative.topic);
-				if (found == topicReceive.end())
+				const auto found = topicReceiveMap.find(alternative.topic);
+				if (found == topicReceiveMap.end())
 				{
 					throw std::runtime_error("topic inconnu '" + alternative.topic + "'");
 				}
 				const TopicReceive receive = found->second;
 				using Alternative = std::decay_t<decltype(alternative)>;
-				alternative.receiveMessage = [receive, &entry](IModuleLogic& logic)
+				alternative.receiveMessage = [receive, &entry, &messages](IModuleLogic& logic)
 				{
-					assignStamp(std::get<Alternative>(entry).message);
+					auto& current = std::get<Alternative>(entry);
+					util::time::assignStamp(current.message);
+					const std::ios::fmtflags flags = messages.flags();
+					messages << '[' << util::time::getLocalTimeStr() << "] <<< " << std::left
+							 << std::setw(static_cast<int>(kMessageTopicWidth)) << current.topic;
+					messages.flags(flags);
+					messages << " - " << current.message_str << std::endl;
 					receive(logic, entry);
 				};
 			},
@@ -156,7 +103,6 @@ namespace
 	// Prints the aligned list, alias or JSON, and the interval or "stop" when none is set.
 	void showEntries(const std::vector<ConsoleEntry>& entries)
 	{
-		constexpr std::size_t kLabelWidth = 40;
 		std::size_t topic_width = 0;
 		for (const ConsoleEntry& entry : entries)
 		{
@@ -176,44 +122,27 @@ namespace
 						= alternative.period ? " " + std::to_string(alternative.period->count()) + "ms" : " stop";
 					std::cout << std::right << std::setw(index_width) << (i + 1) << ": " << std::left
 							  << std::setw(static_cast<int>(topic_width)) << alternative.topic << " - "
-							  << std::setw(static_cast<int>(kLabelWidth)) << fit(label, kLabelWidth) << " -" << rate << std::endl;
+							  << std::setw(static_cast<int>(kLabelWidth)) << util::str::fit(label, kLabelWidth) << " -" << rate << std::endl;
 				},
 				entries[i]);
 		}
 		std::cout.flags(flags);
 	}
 
-	// Clears the screen, prints the commands, the list, then error_message when it is not empty.
-	void redraw(const std::vector<ConsoleEntry>& entries, const std::string& error_message)
+	// Clears the screen, prints the commands, the list, both logs, then error_message when it is not empty.
+	void redraw(const std::vector<ConsoleEntry>& entries,
+		const std::string& error_message,
+		const std::ostringstream& command_history,
+		const std::ostringstream& message_log)
 	{
 		std::cout << "\033[2J\033[H" << std::flush;
 		showCommands();
 		showEntries(entries);
+		std::cout << std::endl << "historique :" << std::endl << command_history.str();
+		std::cout << "messages :" << std::endl << message_log.str();
 		if (!error_message.empty())
 		{
 			std::cerr << error_message << std::endl;
-		}
-	}
-
-	// Reads a "10ms" token. Returns nullopt when the form is not digits plus "ms".
-	std::optional<long long> parseMilliseconds(const std::string& token)
-	{
-		const auto digits = [](const std::string& text)
-		{
-			return !text.empty()
-				&& std::all_of(text.begin(), text.end(), [](char c) { return std::isdigit(static_cast<unsigned char>(c)) != 0; });
-		};
-		if (token.size() < 3 || token.compare(token.size() - 2, 2, "ms") != 0 || !digits(token.substr(0, token.size() - 2)))
-		{
-			return std::nullopt;
-		}
-		try
-		{
-			return std::stoll(token.substr(0, token.size() - 2));
-		}
-		catch (const std::exception&)
-		{
-			return std::nullopt;
 		}
 	}
 
@@ -221,7 +150,7 @@ namespace
 	CommandResult handleCommand(const std::string& line, std::size_t entry_count)
 	{
 		CommandResult result;
-		const std::string text = trim(line);
+		const std::string text = util::str::trim(line);
 		std::istringstream input(text);
 		std::vector<std::string> tokens;
 		std::string token;
@@ -278,7 +207,7 @@ namespace
 			return result;
 		}
 
-		const std::optional<long long> milliseconds = parseMilliseconds(tokens[1]);
+		const std::optional<long long> milliseconds = util::str::parseSuffixedInteger(tokens[1], "ms");
 		if (!milliseconds)
 		{
 			result.error_message = "commande inconnue '" + text + "'";
@@ -295,8 +224,13 @@ namespace
 		return result;
 	}
 
-	// Sends, arms the repeat, or stops it according to CommandResult.
-	void applyCommand(ConsoleEntry& entry, const CommandResult& result, DeviceLogic& logic, Timer& timer)
+	// Sends, arms the repeat, or stops it, then appends the command line to the history.
+	void applyCommand(ConsoleEntry& entry,
+		const CommandResult& result,
+		const std::string& line,
+		DeviceLogic& logic,
+		Timer& timer,
+		std::ostream& command_history)
 	{
 		std::visit(
 			[&](auto& alternative)
@@ -305,17 +239,24 @@ namespace
 				{
 					alternative.repeat.reset();
 					alternative.period.reset();
-					return;
 				}
-				alternative.receiveMessage(logic);
-				if (!result.period)
+				else
 				{
-					return;
+					alternative.receiveMessage(logic);
+					if (result.period)
+					{
+						alternative.repeat.reset();
+						alternative.period = result.period;
+						alternative.repeat = //
+							timer.executeAtEx(*result.period, [&alternative, &logic] { alternative.receiveMessage(logic); });
+					}
 				}
-				alternative.repeat.reset();
-				alternative.period = result.period;
-				alternative.repeat = //
-					timer.executeAtEx(*result.period, [&alternative, &logic] { alternative.receiveMessage(logic); });
+				const std::string rate = result.period ? std::to_string(result.period->count()) + "ms" : "stop";
+				const std::ios::fmtflags flags = command_history.flags();
+				command_history << '[' << util::time::getLocalTimeStr() << "] " << line << " - " << std::left
+								<< std::setw(static_cast<int>(kInputTopicWidth)) << alternative.topic;
+				command_history.flags(flags);
+				command_history << " - " << util::str::fit(alternative.message_str, kLabelWidth) << " - " << rate << std::endl;
 			},
 			entry);
 	}
@@ -329,6 +270,8 @@ int main()
 #embed "../console_messages.json" suffix(, )
 		0};
 
+	std::ostringstream command_history;
+	std::ostringstream messages;
 	std::vector<ConsoleEntry> console_messages;
 	try
 	{
@@ -337,7 +280,7 @@ int main()
 		for (std::size_t i = 0; i < console_messages_value.size(); ++i)
 		{
 			const jw::Value message_value = console_messages_value[i];
-			updateConsoleEntry(console_messages[i], message_value);
+			updateConsoleEntry(console_messages[i], message_value, messages);
 		}
 	}
 	catch (const std::exception& error)
@@ -347,7 +290,7 @@ int main()
 	}
 
 	DeviceLogic logic;
-	ConsoleModule module{logic};
+	ConsoleModule module{logic, messages};
 	module.Start();
 
 	std::string error_message;
@@ -363,18 +306,31 @@ int main()
 		});
 	while (true)
 	{
-		redraw(console_messages, error_message);
+		redraw(console_messages, error_message, command_history, messages);
 		std::optional<std::optional<std::string>> read;
+		auto shown = messages.tellp();
 		while (!(read = lines.try_get()))
 		{
 			module.getTimer().sleep(std::chrono::milliseconds{20});
+			const auto pos = messages.tellp();
+			if (static_cast<std::streamoff>(pos) > static_cast<std::streamoff>(shown))
+			{
+				const std::string text = messages.str();
+				const auto start = static_cast<std::size_t>(static_cast<std::streamoff>(shown));
+				if (start < text.size())
+				{
+					std::cout << text.substr(start) << std::flush;
+				}
+				shown = pos;
+			}
 		}
 		if (!read->has_value())
 		{
 			break;
 		}
 
-		const CommandResult result = handleCommand(**read, console_messages.size());
+		const std::string line = util::str::trim(**read);
+		const CommandResult result = handleCommand(line, console_messages.size());
 		if (result.bQuit)
 		{
 			break;
@@ -382,7 +338,7 @@ int main()
 		error_message = result.error_message;
 		if (error_message.empty() && result.index != static_cast<std::size_t>(-1))
 		{
-			applyCommand(console_messages[result.index], result, logic, module.getTimer());
+			applyCommand(console_messages[result.index], result, line, logic, module.getTimer(), command_history);
 		}
 	}
 

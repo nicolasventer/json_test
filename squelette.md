@@ -3,8 +3,9 @@
 ## Ordre d'appel
 
 ```cpp
+std::ostringstream messages;
 DeviceLogic logic;
-ConsoleModule module{logic};
+ConsoleModule module{logic, messages};
 module.Start();
 ```
 

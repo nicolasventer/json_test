@@ -74,6 +74,8 @@ struct StatusStatus
 	int uptime_ms;
 };
 
+JW_JSON_OBJECT(StatusStatus, status, uptime_ms)
+
 struct MeasureStatus
 {
 	double temperature;

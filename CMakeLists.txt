@@ -31,6 +31,8 @@ enable_testing()
 add_library(json_test
   src/gen/console_module.cpp
   src/device_logic.cpp
+  src/utils/time.cpp
+  src/utils/str.cpp
   libs/timer/Timer.cpp
   libs/jwrap/jwrap/yyjson/yyjson.c
 )

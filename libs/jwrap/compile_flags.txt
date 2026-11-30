@@ -1,0 +1,13 @@
+-xc++
+-std=c++17
+-Wall
+-Wextra
+-Wpedantic
+-Wconversion
+-Wshadow
+-Wsign-conversion
+-Wswitch-enum
+-Wnull-dereference
+-Wno-gnu-zero-variadic-macro-arguments
+-Wno-c2y-extensions
+--target=x86_64-w64-mingw32

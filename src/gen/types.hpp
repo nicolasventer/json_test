@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "enum_ostream.hpp"
+#include "jwrap/jwrap.hpp"
 
 enum EStateStatus
 {
@@ -14,6 +15,7 @@ enum EStateStatus
 };
 
 ENUM_OSTREAM(EStateStatus, INIT, RUNNING, CLOSED)
+JW_JSON_ENUM(EStateStatus, INIT, RUNNING, CLOSED)
 
 enum EAlarmLevel
 {
@@ -23,6 +25,7 @@ enum EAlarmLevel
 };
 
 ENUM_OSTREAM(EAlarmLevel, INFO, WARN, FAULT)
+JW_JSON_ENUM(EAlarmLevel, INFO, WARN, FAULT)
 
 enum EProbeKind
 {
@@ -31,11 +34,14 @@ enum EProbeKind
 };
 
 ENUM_OSTREAM(EProbeKind, TEMP, HUMID)
+JW_JSON_ENUM(EProbeKind, TEMP, HUMID)
 
 struct Probe
 {
 	EProbeKind kind;
 };
+
+JW_JSON_OBJECT(Probe, kind)
 
 struct Limit
 {
@@ -43,10 +49,14 @@ struct Limit
 	double value;
 };
 
+JW_JSON_OBJECT(Limit, level, value)
+
 struct CmdCommand
 {
 	std::string value;
 };
+
+JW_JSON_OBJECT(CmdCommand, value)
 
 struct ConfigStatus
 {
@@ -55,6 +65,8 @@ struct ConfigStatus
 	Probe probe;
 	std::vector<Limit> limits;
 };
+
+JW_JSON_OBJECT(ConfigStatus, interval_ms, threshold, probe, limits)
 
 struct StatusStatus
 {
@@ -69,11 +81,15 @@ struct MeasureStatus
 	std::vector<Limit> samples;
 };
 
+JW_JSON_OBJECT(MeasureStatus, temperature, humidity, samples)
+
 struct AlarmStatus
 {
 	EAlarmLevel level;
 	int code;
 };
+
+JW_JSON_OBJECT(AlarmStatus, level, code)
 
 struct CanMessageCommand
 {
@@ -81,8 +97,12 @@ struct CanMessageCommand
 	uint64_t data;
 };
 
+JW_JSON_OBJECT(CanMessageCommand, id_code, data)
+
 struct CanMessageStatus
 {
 	uint32_t id_code;
 	uint64_t data;
 };
+
+JW_JSON_OBJECT(CanMessageStatus, id_code, data)

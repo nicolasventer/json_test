@@ -1,0 +1,12 @@
+[
+	{ "topic": "/device/cmd/command", "message": { "value": "START" } },
+	{
+		"topic": "/device/config/status",
+		"message": {
+			"interval_ms": 100,
+			"threshold": 30.5,
+			"probe": { "kind": "TEMP" },
+			"limits": []
+		}
+	}
+]

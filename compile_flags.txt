@@ -18,4 +18,5 @@
 -Ilibs/variant_map
 -Ilibs/timer
 -Ilibs/enum_ostream
+-Ilibs/jwrap
 -Ibuild/_deps/googletest-src/googletest/include

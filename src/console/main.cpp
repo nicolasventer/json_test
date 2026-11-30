@@ -1,5 +1,5 @@
-#include "console_input.hpp"
-#include "console_main.hpp"
+#include "console/console_main.hpp"
+#include "console/utils/console_input.hpp"
 #include "console_module.hpp"
 #include "device_logic.hpp"
 #include "jwrap/jwrap.hpp"
@@ -27,9 +27,9 @@ int main(int argc, char** argv)
 #embed "../console_messages.json" suffix(, )
 		0};
 
-	LineLog command_history;
+	console::LineBuffer command_history;
 	command_history.limit = options->history;
-	LineLog messages;
+	console::LineBuffer messages;
 	messages.limit = options->messages;
 	std::ofstream message_file;
 	std::vector<ConsoleEntry> console_messages;
@@ -66,7 +66,7 @@ int main(int argc, char** argv)
 
 	std::string error_message;
 	std::string draft;
-	ConsoleInput console_input;
+	console::util::ConsoleInput console_input;
 	while (true)
 	{
 		const bool show_messages = messages.sink == nullptr;
@@ -77,7 +77,7 @@ int main(int argc, char** argv)
 		while (!line.has_value() && !eof)
 		{
 			module.getTimer().sleep(std::chrono::milliseconds{20});
-			const KeyRead read = console_input.pollKeys(draft);
+			const console::util::KeyRead read = console_input.pollKeys(draft);
 			eof = read.eof;
 			line = read.line;
 			if (eof || line.has_value())

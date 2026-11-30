@@ -29,14 +29,14 @@ struct ProgramOptions
 
 // Fills message_str and receiveMessage from the JSON value and topicReceiveMap.
 // The received line is written before onReceive, so sends from the logic follow it.
-void updateConsoleEntry(ConsoleEntry& entry, const jw::Value& message_value, LineLog& messages);
+void updateConsoleEntry(ConsoleEntry& entry, const jw::Value& message_value, console::LineBuffer& messages);
 
 // Paints over the previous frame: commands, list, history, the message log when show_messages
 // is set, error_message when it is not empty, then the draft line. One write.
 void redraw(const std::vector<ConsoleEntry>& entries,
 	const std::string& error_message,
-	const LineLog& command_history,
-	const LineLog& message_log,
+	const console::LineBuffer& command_history,
+	const console::LineBuffer& message_log,
 	bool show_messages,
 	const std::string& draft);
 
@@ -49,7 +49,7 @@ void applyCommand(ConsoleEntry& entry,
 	const std::string& line,
 	DeviceLogic& logic,
 	Timer& timer,
-	LineLog& command_history);
+	console::LineBuffer& command_history);
 
 // Reads -h <historique>, -m <messages>, and -o <fichier>. A missing limit keeps its default.
 std::optional<ProgramOptions> parseProgramOptions(int argc, char** argv);

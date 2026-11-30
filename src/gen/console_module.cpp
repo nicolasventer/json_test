@@ -10,7 +10,7 @@
 namespace {
 
 template <typename T>
-void writeSent(LineLog& out, const char* topic, const T& message) {
+void writeSent(console::LineBuffer& out, const char* topic, const T& message) {
   std::ostringstream line;
   line << '[' << util::time::getLocalTimeStr() << "] >>> " << std::left << std::setw(static_cast<int>(kMessageTopicWidth))
        << topic << " - " << jw::stringify(jw::to_value(message));
@@ -19,7 +19,7 @@ void writeSent(LineLog& out, const char* topic, const T& message) {
 
 }  // namespace
 
-ConsoleModule::ConsoleModule(IModuleLogic& logic, LineLog& messages) : logic_(logic), messages_(messages) {
+ConsoleModule::ConsoleModule(IModuleLogic& logic, console::LineBuffer& messages) : logic_(logic), messages_(messages) {
   logic_.setModule(*this);
 }
 

@@ -2,35 +2,11 @@
 
 #include "IModule.hpp"
 #include "Timer.hpp"
-
-#include <cstddef>
-#include <deque>
-#include <ostream>
-#include <string>
-#include <utility>
-
-// Keeps the last `limit` lines.
-// When `sink` is set, each line is written there before it enters the buffer.
-struct LineLog {
-  std::deque<std::string> lines;
-  std::size_t limit = 0;
-  std::ostream* sink = nullptr;
-
-  void push(std::string line) {
-    if (sink != nullptr) {
-      *sink << line << '\n';
-      sink->flush();
-    }
-    lines.push_back(std::move(line));
-    while (lines.size() > limit) {
-      lines.pop_front();
-    }
-  }
-};
+#include "console/line_buffer.hpp"
 
 class ConsoleModule : public IModule {
  public:
-  ConsoleModule(IModuleLogic& logic, LineLog& messages);
+  ConsoleModule(IModuleLogic& logic, console::LineBuffer& messages);
 
   Timer& getTimer() override;
   IModuleLogic& getLogic() override;
@@ -44,5 +20,5 @@ class ConsoleModule : public IModule {
  private:
   Timer timer_;
   IModuleLogic& logic_;
-  LineLog& messages_;
+  console::LineBuffer& messages_;
 };

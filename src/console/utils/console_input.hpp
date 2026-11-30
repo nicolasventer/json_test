@@ -4,6 +4,9 @@
 #include <optional>
 #include <string>
 
+namespace console::util
+{
+
 struct KeyRead
 {
 	bool edited = false;
@@ -30,3 +33,5 @@ private:
 	struct State;
 	std::unique_ptr<State> state_;
 };
+
+} // namespace console::util

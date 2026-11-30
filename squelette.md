@@ -9,7 +9,7 @@ ConsoleModule module{logic, messages};
 module.Start();
 ```
 
-[`src/gen/main.cpp`](src/gen/main.cpp) construit ainsi l'application. [`tests/gen/example1_test.cpp`](tests/gen/example1_test.cpp) fait la même chose avec `TestModule`, puis appelle `module.Start()` dans `SetUp`.
+[`src/console/main.cpp`](src/console/main.cpp) construit ainsi l'application. [`tests/gen/example1_test.cpp`](tests/gen/example1_test.cpp) fait la même chose avec `TestModule`, puis appelle `module.Start()` dans `SetUp`.
 
 1. Constructeur de `IModuleLogic`. `DeviceLogic logic` construit d'abord cette base.
 2. Constructeur de `IModule`. `ConsoleModule` et `TestModule` en héritent : cette base est construite avant les membres du module.
@@ -20,7 +20,7 @@ module.Start();
 
 - [`src/gen/IModule.hpp`](src/gen/IModule.hpp)
 - [`src/gen/console_module.hpp`](src/gen/console_module.hpp), [`src/gen/console_module.cpp`](src/gen/console_module.cpp)
-- [`src/gen/main.cpp`](src/gen/main.cpp)
+- [`src/console/main.cpp`](src/console/main.cpp)
 - [`tests/gen/test_module.hpp`](tests/gen/test_module.hpp), [`tests/gen/test_module.cpp`](tests/gen/test_module.cpp)
 - [`tests/gen/example1_test.cpp`](tests/gen/example1_test.cpp)
 

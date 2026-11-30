@@ -29,9 +29,10 @@ FetchContent_MakeAvailable(googletest)
 enable_testing()
 
 add_library(json_test
-  src/gen/console_input.cpp
+  src/console/line_buffer.cpp
+  src/console/utils/console_input.cpp
+  src/console/console_main.cpp
   src/gen/console_module.cpp
-  src/gen/console_main.cpp
   src/device_logic.cpp
   src/utils/time.cpp
   src/utils/str.cpp
@@ -76,9 +77,9 @@ if(MSVC AND NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
       /clang:-Wno-c23-extensions
       "$<LIST:TRANSFORM,$<TARGET_PROPERTY:json_test,INTERFACE_INCLUDE_DIRECTORIES>,PREPEND,/I>"
       "/Fo${JSON_TEST_APP_OBJ}"
-      "${CMAKE_CURRENT_SOURCE_DIR}/src/gen/main.cpp"
+      "${CMAKE_CURRENT_SOURCE_DIR}/src/console/main.cpp"
     DEPENDS
-      "${CMAKE_CURRENT_SOURCE_DIR}/src/gen/main.cpp"
+      "${CMAKE_CURRENT_SOURCE_DIR}/src/console/main.cpp"
       "${CMAKE_CURRENT_SOURCE_DIR}/src/console_messages.json"
     COMMAND_EXPAND_LISTS
     VERBATIM
@@ -93,7 +94,7 @@ if(MSVC AND NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
   set_target_properties(json_test_app PROPERTIES LINKER_LANGUAGE CXX)
 else()
   add_executable(json_test_app
-    src/gen/main.cpp
+    src/console/main.cpp
   )
 endif()
 

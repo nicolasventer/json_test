@@ -1,4 +1,4 @@
-#include "console_main.hpp"
+#include "console/console_main.hpp"
 
 #include "IModule.hpp"
 #include "utils/str.hpp"
@@ -94,7 +94,7 @@ namespace
 	}
 
 	// Prints each stored line. The logs already hold only their last entries.
-	void printLog(std::ostream& out, const LineLog& log)
+	void printLog(std::ostream& out, const console::LineBuffer& log)
 	{
 		for (const std::string& line : log.lines)
 		{
@@ -105,7 +105,7 @@ namespace
 
 } // namespace
 
-void updateConsoleEntry(ConsoleEntry& entry, const jw::Value& message_value, LineLog& messages)
+void updateConsoleEntry(ConsoleEntry& entry, const jw::Value& message_value, console::LineBuffer& messages)
 {
 	std::visit(
 		[&](auto& alternative)
@@ -134,8 +134,8 @@ void updateConsoleEntry(ConsoleEntry& entry, const jw::Value& message_value, Lin
 
 void redraw(const std::vector<ConsoleEntry>& entries,
 	const std::string& error_message,
-	const LineLog& command_history,
-	const LineLog& message_log,
+	const console::LineBuffer& command_history,
+	const console::LineBuffer& message_log,
 	bool show_messages,
 	const std::string& draft)
 {
@@ -240,7 +240,7 @@ void applyCommand(ConsoleEntry& entry,
 	const std::string& line,
 	DeviceLogic& logic,
 	Timer& timer,
-	LineLog& command_history)
+	console::LineBuffer& command_history)
 {
 	std::visit(
 		[&](auto& alternative)

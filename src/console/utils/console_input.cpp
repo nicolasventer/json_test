@@ -1,4 +1,4 @@
-#include "console_input.hpp"
+#include "console/utils/console_input.hpp"
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -17,6 +17,9 @@
 #include <termios.h>
 #include <unistd.h>
 #endif
+
+namespace console::util
+{
 
 namespace
 {
@@ -391,3 +394,5 @@ KeyRead ConsoleInput::pollKeys(std::string& draft)
 #endif
 	return read;
 }
+
+} // namespace console::util

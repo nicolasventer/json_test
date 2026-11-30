@@ -5,21 +5,21 @@
 #include "utils/time.hpp"
 
 #include <iomanip>
+#include <sstream>
 
 namespace {
 
 template <typename T>
-void writeSent(std::ostream& out, const char* topic, const T& message) {
-  const std::ios::fmtflags flags = out.flags();
-  out << '[' << util::time::getLocalTimeStr() << "] >>> " << std::left << std::setw(static_cast<int>(kMessageTopicWidth))
-      << topic;
-  out.flags(flags);
-  out << " - " << jw::stringify(jw::to_value(message)) << std::endl;
+void writeSent(LineLog& out, const char* topic, const T& message) {
+  std::ostringstream line;
+  line << '[' << util::time::getLocalTimeStr() << "] >>> " << std::left << std::setw(static_cast<int>(kMessageTopicWidth))
+       << topic << " - " << jw::stringify(jw::to_value(message));
+  out.push(line.str());
 }
 
 }  // namespace
 
-ConsoleModule::ConsoleModule(IModuleLogic& logic, std::ostream& messages) : logic_(logic), messages_(messages) {
+ConsoleModule::ConsoleModule(IModuleLogic& logic, LineLog& messages) : logic_(logic), messages_(messages) {
   logic_.setModule(*this);
 }
 

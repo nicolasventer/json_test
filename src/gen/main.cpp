@@ -57,7 +57,7 @@ namespace
 
 	// Fills message_str and receiveMessage from the JSON value and topicReceiveMap.
 	// The received line is written before onReceive, so sends from the logic follow it.
-	void updateConsoleEntry(ConsoleEntry& entry, const jw::Value& message_value, std::ostream& messages)
+	void updateConsoleEntry(ConsoleEntry& entry, const jw::Value& message_value, LineLog& messages)
 	{
 		std::visit(
 			[&](auto& alternative)
@@ -74,11 +74,10 @@ namespace
 				{
 					auto& current = std::get<Alternative>(entry);
 					util::time::assignStamp(current.message);
-					const std::ios::fmtflags flags = messages.flags();
-					messages << '[' << util::time::getLocalTimeStr() << "] <<< " << std::left
-							 << std::setw(static_cast<int>(kMessageTopicWidth)) << current.topic;
-					messages.flags(flags);
-					messages << " - " << current.message_str << std::endl;
+					std::ostringstream line;
+					line << '[' << util::time::getLocalTimeStr() << "] <<< " << std::left
+						 << std::setw(static_cast<int>(kMessageTopicWidth)) << current.topic << " - " << current.message_str;
+					messages.push(line.str());
 					receive(logic, entry);
 				};
 			},
@@ -129,17 +128,28 @@ namespace
 		std::cout.flags(flags);
 	}
 
+	// Prints each stored line. The logs already hold only their last entries.
+	void printLog(const LineLog& log)
+	{
+		for (const std::string& line : log.lines)
+		{
+			std::cout << line << std::endl;
+		}
+	}
+
 	// Clears the screen, prints the commands, the list, both logs, then error_message when it is not empty.
 	void redraw(const std::vector<ConsoleEntry>& entries,
 		const std::string& error_message,
-		const std::ostringstream& command_history,
-		const std::ostringstream& message_log)
+		const LineLog& command_history,
+		const LineLog& message_log)
 	{
 		std::cout << "\033[2J\033[H" << std::flush;
 		showCommands();
 		showEntries(entries);
-		std::cout << std::endl << "historique :" << std::endl << command_history.str();
-		std::cout << "messages :" << std::endl << message_log.str();
+		std::cout << std::endl << "historique :" << std::endl;
+		printLog(command_history);
+		std::cout << "messages :" << std::endl;
+		printLog(message_log);
 		if (!error_message.empty())
 		{
 			std::cerr << error_message << std::endl;
@@ -230,7 +240,7 @@ namespace
 		const std::string& line,
 		DeviceLogic& logic,
 		Timer& timer,
-		std::ostream& command_history)
+		LineLog& command_history)
 	{
 		std::visit(
 			[&](auto& alternative)
@@ -252,26 +262,107 @@ namespace
 					}
 				}
 				const std::string rate = result.period ? std::to_string(result.period->count()) + "ms" : "stop";
-				const std::ios::fmtflags flags = command_history.flags();
-				command_history << '[' << util::time::getLocalTimeStr() << "] " << line << " - " << std::left
-								<< std::setw(static_cast<int>(kInputTopicWidth)) << alternative.topic;
-				command_history.flags(flags);
-				command_history << " - " << util::str::fit(alternative.message_str, kLabelWidth) << " - " << rate << std::endl;
+				std::ostringstream history_line;
+				history_line << '[' << util::time::getLocalTimeStr() << "] " << line << " - " << std::left
+							 << std::setw(static_cast<int>(kInputTopicWidth)) << alternative.topic << " - "
+							 << util::str::fit(alternative.message_str, kLabelWidth) << " - " << rate;
+				command_history.push(history_line.str());
 			},
 			entry);
+	}
+
+	struct LogLimits
+	{
+		std::size_t history = 5;
+		std::size_t messages = 15;
+	};
+
+	// Reads -h <historique> and -m <messages>. A missing option keeps its default.
+	std::optional<LogLimits> parseLogLimits(int argc, char** argv)
+	{
+		LogLimits limits;
+		bool history_set = false;
+		bool messages_set = false;
+		const auto digits = [](const std::string& text)
+		{
+			return !text.empty()
+				&& std::all_of(text.begin(), text.end(), [](char c) { return std::isdigit(static_cast<unsigned char>(c)) != 0; });
+		};
+		for (int i = 1; i < argc; ++i)
+		{
+			const std::string option = argv[i];
+			const bool is_history = option == "-h";
+			const bool is_messages = option == "-m";
+			if (!is_history && !is_messages)
+			{
+				std::cerr << "option inconnue '" << option << "'" << std::endl;
+				return std::nullopt;
+			}
+			if ((is_history && history_set) || (is_messages && messages_set))
+			{
+				std::cerr << "option répétée '" << option << "'" << std::endl;
+				return std::nullopt;
+			}
+			if (i + 1 >= argc)
+			{
+				std::cerr << "valeur manquante '" << option << "'" << std::endl;
+				return std::nullopt;
+			}
+			const std::string value = argv[++i];
+			const char* label = is_history ? "historique" : "messages";
+			if (!digits(value))
+			{
+				std::cerr << label << " refuse '" << value << "'" << std::endl;
+				return std::nullopt;
+			}
+			unsigned long number = 0;
+			try
+			{
+				number = std::stoul(value);
+			}
+			catch (const std::exception&)
+			{
+				std::cerr << label << " refuse '" << value << "'" << std::endl;
+				return std::nullopt;
+			}
+			if (number == 0)
+			{
+				std::cerr << label << " refuse '" << value << "'" << std::endl;
+				return std::nullopt;
+			}
+			if (is_history)
+			{
+				limits.history = static_cast<std::size_t>(number);
+				history_set = true;
+			}
+			else
+			{
+				limits.messages = static_cast<std::size_t>(number);
+				messages_set = true;
+			}
+		}
+		return limits;
 	}
 
 } // namespace
 
 // Loads the entries, then alternates display, keyboard reads, and timer sleep.
-int main()
+int main(int argc, char** argv)
 {
+	const std::optional<LogLimits> limits = parseLogLimits(argc, argv);
+	if (!limits)
+	{
+		return 1;
+	}
+
 	constexpr const char console_messages_content[] = {
 #embed "../console_messages.json" suffix(, )
 		0};
 
-	std::ostringstream command_history;
-	std::ostringstream messages;
+	LineLog command_history;
+	command_history.limit = limits->history;
+	LineLog messages;
+	messages.limit = limits->messages;
 	std::vector<ConsoleEntry> console_messages;
 	try
 	{
@@ -308,20 +399,19 @@ int main()
 	{
 		redraw(console_messages, error_message, command_history, messages);
 		std::optional<std::optional<std::string>> read;
-		auto shown = messages.tellp();
+		std::size_t shown = messages.added;
 		while (!(read = lines.try_get()))
 		{
 			module.getTimer().sleep(std::chrono::milliseconds{20});
-			const auto pos = messages.tellp();
-			if (static_cast<std::streamoff>(pos) > static_cast<std::streamoff>(shown))
+			if (messages.added > shown)
 			{
-				const std::string text = messages.str();
-				const auto start = static_cast<std::size_t>(static_cast<std::streamoff>(shown));
-				if (start < text.size())
+				const std::size_t fresh = messages.added - shown;
+				const std::size_t start = fresh < messages.lines.size() ? messages.lines.size() - fresh : 0;
+				for (std::size_t i = start; i < messages.lines.size(); ++i)
 				{
-					std::cout << text.substr(start) << std::flush;
+					std::cout << messages.lines[i] << std::endl;
 				}
-				shown = pos;
+				shown = messages.added;
 			}
 		}
 		if (!read->has_value())

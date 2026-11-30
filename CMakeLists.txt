@@ -29,6 +29,7 @@ FetchContent_MakeAvailable(googletest)
 enable_testing()
 
 add_library(json_test
+  src/gen/console_input.cpp
   src/gen/console_module.cpp
   src/gen/console_main.cpp
   src/device_logic.cpp

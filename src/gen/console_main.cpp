@@ -35,6 +35,9 @@ namespace
 	// Width shared by the entry list and the command history.
 	constexpr std::size_t kLabelWidth = 40;
 
+	// Pads the typed command so "15 1000ms" and shorter lines share one column.
+	constexpr std::size_t kCommandWidth = std::char_traits<char>::length("15 1000ms");
+
 	// Ends a frame line and clears whatever used to sit past it.
 	void endLine(std::ostream& out)
 	{
@@ -260,7 +263,8 @@ void applyCommand(ConsoleEntry& entry,
 			}
 			const std::string rate = result.period ? std::to_string(result.period->count()) + "ms" : "stop";
 			std::ostringstream history_line;
-			history_line << '[' << util::time::getLocalTimeStr() << "] " << line << " - " << std::left
+			history_line << '[' << util::time::getLocalTimeStr() << "] " << std::left
+						 << std::setw(static_cast<int>(kCommandWidth)) << line << " - "
 						 << std::setw(static_cast<int>(kInputTopicWidth)) << alternative.topic << " - "
 						 << util::str::fit(alternative.message_str, kLabelWidth) << " - " << rate;
 			command_history.push(history_line.str());

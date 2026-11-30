@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <concepts>
 #include <cstddef>
 #include <exception>
 #include <functional>
@@ -20,6 +21,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <variant>
 #include <vector>
 
@@ -40,7 +42,9 @@ JW_JSON_OBJECT(ConsoleMessage<CmdCommand>, topic, alias, message)
 JW_JSON_OBJECT(ConsoleMessage<ConfigStatus>, topic, alias, message)
 JW_JSON_OBJECT(ConsoleMessage<CanMessageCommand>, topic, alias, message)
 
-JW_JSON_VARIANT_TAG(ConsoleEntry, topic, / device / cmd / command, / device / config / status, / device / can_message / command)
+// clang-format off
+JW_JSON_VARIANT_TAG(ConsoleEntry, topic, /device/cmd/command, /device/config/status, /device/can_message/command)
+// clang-format on
 
 namespace
 {
@@ -67,6 +71,24 @@ namespace
 		std::size_t index = static_cast<std::size_t>(-1);
 		std::optional<std::chrono::milliseconds> period;
 	};
+
+	template <typename T>
+	concept StampIsUint64 = requires(T& message) {
+		requires std::same_as<std::remove_cv_t<decltype(message.stamp)>, uint64_t>;
+	};
+
+	// Writes milliseconds since the Unix epoch when stamp is uint64_t.
+	template <typename T>
+	void assignStamp(T& message)
+	{
+		if constexpr (StampIsUint64<T>)
+		{
+			message.stamp = static_cast<uint64_t>(
+				std::chrono::duration_cast<std::chrono::milliseconds>(
+					std::chrono::system_clock::now().time_since_epoch())
+					.count());
+		}
+	}
 
 	// Strips leading and trailing whitespace.
 	std::string trim(std::string text)
@@ -103,10 +125,15 @@ namespace
 				const auto found = topicReceive.find(alternative.topic);
 				if (found == topicReceive.end())
 				{
-					return;
+					throw std::runtime_error("topic inconnu '" + alternative.topic + "'");
 				}
 				const TopicReceive receive = found->second;
-				alternative.receiveMessage = [receive, &entry](IModuleLogic& logic) { receive(logic, entry); };
+				using Alternative = std::decay_t<decltype(alternative)>;
+				alternative.receiveMessage = [receive, &entry](IModuleLogic& logic)
+				{
+					assignStamp(std::get<Alternative>(entry).message);
+					receive(logic, entry);
+				};
 			},
 			entry);
 	}
@@ -269,17 +296,11 @@ namespace
 	}
 
 	// Sends, arms the repeat, or stops it according to CommandResult.
-	void applyCommand(
-		ConsoleEntry& entry, const CommandResult& result, DeviceLogic& logic, Timer& timer, std::string& error_message)
+	void applyCommand(ConsoleEntry& entry, const CommandResult& result, DeviceLogic& logic, Timer& timer)
 	{
 		std::visit(
 			[&](auto& alternative)
 			{
-				if (!alternative.receiveMessage)
-				{
-					error_message = "topic inconnu '" + alternative.topic + "'";
-					return;
-				}
 				if (result.bStop)
 				{
 					alternative.repeat.reset();
@@ -293,8 +314,8 @@ namespace
 				}
 				alternative.repeat.reset();
 				alternative.period = result.period;
-				alternative.repeat
-					= timer.executeAtEx(*result.period, [&alternative, &logic] { alternative.receiveMessage(logic); });
+				alternative.repeat = //
+					timer.executeAtEx(*result.period, [&alternative, &logic] { alternative.receiveMessage(logic); });
 			},
 			entry);
 	}
@@ -361,7 +382,7 @@ int main()
 		error_message = result.error_message;
 		if (error_message.empty() && result.index != static_cast<std::size_t>(-1))
 		{
-			applyCommand(console_messages[result.index], result, logic, module.getTimer(), error_message);
+			applyCommand(console_messages[result.index], result, logic, module.getTimer());
 		}
 	}
 

@@ -14,6 +14,7 @@
 #include <chrono>
 #include <cstddef>
 #include <exception>
+#include <fstream>
 #include <functional>
 #include <iomanip>
 #include <iostream>
@@ -137,19 +138,24 @@ namespace
 		}
 	}
 
-	// Clears the screen, prints the commands, the list, both logs, then error_message when it is not empty.
+	// Clears the screen, prints the commands, the list, the history, the message log when show_messages
+	// is set, then error_message when it is not empty.
 	void redraw(const std::vector<ConsoleEntry>& entries,
 		const std::string& error_message,
 		const LineLog& command_history,
-		const LineLog& message_log)
+		const LineLog& message_log,
+		bool show_messages)
 	{
 		std::cout << "\033[2J\033[H" << std::flush;
 		showCommands();
 		showEntries(entries);
 		std::cout << std::endl << "historique :" << std::endl;
 		printLog(command_history);
-		std::cout << "messages :" << std::endl;
-		printLog(message_log);
+		if (show_messages)
+		{
+			std::cout << "messages :" << std::endl;
+			printLog(message_log);
+		}
 		if (!error_message.empty())
 		{
 			std::cerr << error_message << std::endl;
@@ -271,18 +277,20 @@ namespace
 			entry);
 	}
 
-	struct LogLimits
+	struct ProgramOptions
 	{
 		std::size_t history = 5;
 		std::size_t messages = 15;
+		std::optional<std::string> out_path;
 	};
 
-	// Reads -h <historique> and -m <messages>. A missing option keeps its default.
-	std::optional<LogLimits> parseLogLimits(int argc, char** argv)
+	// Reads -h <historique>, -m <messages>, and -o <fichier>. A missing limit keeps its default.
+	std::optional<ProgramOptions> parseProgramOptions(int argc, char** argv)
 	{
-		LogLimits limits;
+		ProgramOptions options;
 		bool history_set = false;
 		bool messages_set = false;
+		bool out_set = false;
 		const auto digits = [](const std::string& text)
 		{
 			return !text.empty()
@@ -293,12 +301,13 @@ namespace
 			const std::string option = argv[i];
 			const bool is_history = option == "-h";
 			const bool is_messages = option == "-m";
-			if (!is_history && !is_messages)
+			const bool is_out = option == "-o";
+			if (!is_history && !is_messages && !is_out)
 			{
 				std::cerr << "option inconnue '" << option << "'" << std::endl;
 				return std::nullopt;
 			}
-			if ((is_history && history_set) || (is_messages && messages_set))
+			if ((is_history && history_set) || (is_messages && messages_set) || (is_out && out_set))
 			{
 				std::cerr << "option répétée '" << option << "'" << std::endl;
 				return std::nullopt;
@@ -309,6 +318,12 @@ namespace
 				return std::nullopt;
 			}
 			const std::string value = argv[++i];
+			if (is_out)
+			{
+				options.out_path = value;
+				out_set = true;
+				continue;
+			}
 			const char* label = is_history ? "historique" : "messages";
 			if (!digits(value))
 			{
@@ -332,16 +347,16 @@ namespace
 			}
 			if (is_history)
 			{
-				limits.history = static_cast<std::size_t>(number);
+				options.history = static_cast<std::size_t>(number);
 				history_set = true;
 			}
 			else
 			{
-				limits.messages = static_cast<std::size_t>(number);
+				options.messages = static_cast<std::size_t>(number);
 				messages_set = true;
 			}
 		}
-		return limits;
+		return options;
 	}
 
 } // namespace
@@ -349,8 +364,8 @@ namespace
 // Loads the entries, then alternates display, keyboard reads, and timer sleep.
 int main(int argc, char** argv)
 {
-	const std::optional<LogLimits> limits = parseLogLimits(argc, argv);
-	if (!limits)
+	const std::optional<ProgramOptions> options = parseProgramOptions(argc, argv);
+	if (!options)
 	{
 		return 1;
 	}
@@ -360,9 +375,10 @@ int main(int argc, char** argv)
 		0};
 
 	LineLog command_history;
-	command_history.limit = limits->history;
+	command_history.limit = options->history;
 	LineLog messages;
-	messages.limit = limits->messages;
+	messages.limit = options->messages;
+	std::ofstream message_file;
 	std::vector<ConsoleEntry> console_messages;
 	try
 	{
@@ -378,6 +394,17 @@ int main(int argc, char** argv)
 	{
 		std::cerr << error.what() << std::endl;
 		return 1;
+	}
+
+	if (options->out_path)
+	{
+		message_file.open(*options->out_path);
+		if (!message_file)
+		{
+			std::cerr << "fichier refuse '" << *options->out_path << "'" << std::endl;
+			return 1;
+		}
+		messages.sink = &message_file;
 	}
 
 	DeviceLogic logic;
@@ -397,13 +424,13 @@ int main(int argc, char** argv)
 		});
 	while (true)
 	{
-		redraw(console_messages, error_message, command_history, messages);
+		redraw(console_messages, error_message, command_history, messages, messages.sink == nullptr);
 		std::optional<std::optional<std::string>> read;
 		std::size_t shown = messages.added;
 		while (!(read = lines.try_get()))
 		{
 			module.getTimer().sleep(std::chrono::milliseconds{20});
-			if (messages.added > shown)
+			if (messages.sink == nullptr && messages.added > shown)
 			{
 				const std::size_t fresh = messages.added - shown;
 				const std::size_t start = fresh < messages.lines.size() ? messages.lines.size() - fresh : 0;

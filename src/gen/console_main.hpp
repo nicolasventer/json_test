@@ -31,13 +31,14 @@ struct ProgramOptions
 // The received line is written before onReceive, so sends from the logic follow it.
 void updateConsoleEntry(ConsoleEntry& entry, const jw::Value& message_value, LineLog& messages);
 
-// Clears the screen, prints the commands, the list, the history, the message log when show_messages
-// is set, then error_message when it is not empty.
+// Paints over the previous frame: commands, list, history, the message log when show_messages
+// is set, error_message when it is not empty, then the draft line. One write.
 void redraw(const std::vector<ConsoleEntry>& entries,
 	const std::string& error_message,
 	const LineLog& command_history,
 	const LineLog& message_log,
-	bool show_messages);
+	bool show_messages,
+	const std::string& draft);
 
 // Turns the line into a CommandResult, without sending or touching the timer.
 CommandResult handleCommand(const std::string& line, std::size_t entry_count);

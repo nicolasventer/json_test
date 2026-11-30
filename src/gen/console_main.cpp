@@ -35,23 +35,33 @@ namespace
 	// Width shared by the entry list and the command history.
 	constexpr std::size_t kLabelWidth = 40;
 
-	// Prints the keyboard commands accepted by the loop.
-	void showCommands()
+	// Ends a frame line and clears whatever used to sit past it.
+	void endLine(std::ostream& out)
 	{
-		std::cout << "commandes :" << std::endl;
-		const std::ios::fmtflags flags = std::cout.flags();
-		const auto line = [](const char* example, const char* description)
-		{ std::cout << std::left << std::setw(8) << example << " : " << description << std::endl; };
+		out << "\033[K\n";
+	}
+
+	// Prints the keyboard commands accepted by the loop.
+	void showCommands(std::ostream& out)
+	{
+		out << "commandes :";
+		endLine(out);
+		const std::ios::fmtflags flags = out.flags();
+		const auto line = [&](const char* example, const char* description)
+		{
+			out << std::left << std::setw(8) << example << " : " << description;
+			endLine(out);
+		};
 		line("'quit'", "stop le programme");
 		line("'1'", "envoie le message '1' une fois");
 		line("'1 10ms'", "envoie le message '1' en continu avec 10 ms d'intervalle");
 		line("'1 stop'", "stop l'envoi du message '1'");
-		std::cout.flags(flags);
-		std::cout << std::endl;
+		out.flags(flags);
+		endLine(out);
 	}
 
 	// Prints the aligned list, alias or JSON, and the interval or "stop" when none is set.
-	void showEntries(const std::vector<ConsoleEntry>& entries)
+	void showEntries(std::ostream& out, const std::vector<ConsoleEntry>& entries)
 	{
 		std::size_t topic_width = 0;
 		for (const ConsoleEntry& entry : entries)
@@ -60,7 +70,7 @@ namespace
 		}
 
 		const int index_width = static_cast<int>(std::to_string(std::max<std::size_t>(entries.size(), 1)).size());
-		const std::ios::fmtflags flags = std::cout.flags();
+		const std::ios::fmtflags flags = out.flags();
 		for (std::size_t i = 0; i < entries.size(); ++i)
 		{
 			std::visit(
@@ -70,21 +80,23 @@ namespace
 						= alternative.alias && !alternative.alias->empty() ? *alternative.alias : alternative.message_str;
 					const std::string rate
 						= alternative.period ? " " + std::to_string(alternative.period->count()) + "ms" : " stop";
-					std::cout << std::right << std::setw(index_width) << (i + 1) << ": " << std::left
-							  << std::setw(static_cast<int>(topic_width)) << alternative.topic << " - "
-							  << std::setw(static_cast<int>(kLabelWidth)) << util::str::fit(label, kLabelWidth) << " -" << rate << std::endl;
+					out << std::right << std::setw(index_width) << (i + 1) << ": " << std::left
+						<< std::setw(static_cast<int>(topic_width)) << alternative.topic << " - "
+						<< std::setw(static_cast<int>(kLabelWidth)) << util::str::fit(label, kLabelWidth) << " -" << rate;
+					endLine(out);
 				},
 				entries[i]);
 		}
-		std::cout.flags(flags);
+		out.flags(flags);
 	}
 
 	// Prints each stored line. The logs already hold only their last entries.
-	void printLog(const LineLog& log)
+	void printLog(std::ostream& out, const LineLog& log)
 	{
 		for (const std::string& line : log.lines)
 		{
-			std::cout << line << std::endl;
+			out << line;
+			endLine(out);
 		}
 	}
 
@@ -121,22 +133,26 @@ void redraw(const std::vector<ConsoleEntry>& entries,
 	const std::string& error_message,
 	const LineLog& command_history,
 	const LineLog& message_log,
-	bool show_messages)
+	bool show_messages,
+	const std::string& draft)
 {
-	std::cout << "\033[2J\033[H" << std::flush;
-	showCommands();
-	showEntries(entries);
-	std::cout << std::endl << "historique :" << std::endl;
-	printLog(command_history);
+	std::ostringstream frame;
+	frame << "\033[?2026h\033[H";
+	showCommands(frame);
+	showEntries(frame, entries);
+	frame << "\033[K\nhistorique :\033[K\n";
+	printLog(frame, command_history);
 	if (show_messages)
 	{
-		std::cout << "messages :" << std::endl;
-		printLog(message_log);
+		frame << "messages :\033[K\n";
+		printLog(frame, message_log);
 	}
 	if (!error_message.empty())
 	{
-		std::cerr << error_message << std::endl;
+		frame << error_message << "\033[K\n";
 	}
+	frame << "> " << draft << "\033[K\033[J\033[?2026l";
+	std::cout << frame.str() << std::flush;
 }
 
 CommandResult handleCommand(const std::string& line, std::size_t entry_count)

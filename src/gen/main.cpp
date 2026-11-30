@@ -1,4 +1,3 @@
-#include "async_call.hpp"
 #include "console_main.hpp"
 #include "console_module.hpp"
 #include "device_logic.hpp"
@@ -13,6 +12,108 @@
 #include <optional>
 #include <string>
 #include <vector>
+
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+
+#include <conio.h>
+
+namespace
+{
+
+	// Drops echo and line buffering so a redraw can reprint the keys we hold.
+	// Puts the previous input mode back on the way out.
+	class ConsoleInput
+	{
+	public:
+		ConsoleInput()
+		{
+			input_ = GetStdHandle(STD_INPUT_HANDLE);
+			output_ = GetStdHandle(STD_OUTPUT_HANDLE);
+			if (input_ != nullptr && input_ != INVALID_HANDLE_VALUE && GetConsoleMode(input_, &input_mode_))
+			{
+				input_ok_ = true;
+				SetConsoleMode(input_, input_mode_ & ~(ENABLE_ECHO_INPUT | ENABLE_LINE_INPUT));
+			}
+			DWORD output_mode = 0;
+			if (output_ != nullptr && output_ != INVALID_HANDLE_VALUE && GetConsoleMode(output_, &output_mode))
+			{
+				SetConsoleMode(output_, output_mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+			}
+		}
+
+		~ConsoleInput()
+		{
+			if (input_ok_)
+			{
+				SetConsoleMode(input_, input_mode_);
+			}
+		}
+
+		ConsoleInput(const ConsoleInput&) = delete;
+		ConsoleInput& operator=(const ConsoleInput&) = delete;
+
+	private:
+		HANDLE input_ = nullptr;
+		HANDLE output_ = nullptr;
+		DWORD input_mode_ = 0;
+		bool input_ok_ = false;
+	};
+
+	// Reads every key already waiting. Printable characters grow draft, backspace shrinks it.
+	// Enter returns the line and clears draft. Ctrl+Z reports end of input.
+	struct KeyRead
+	{
+		bool edited = false;
+		bool eof = false;
+		std::optional<std::string> line;
+	};
+
+	KeyRead pollKeys(std::string& draft)
+	{
+		KeyRead read;
+		while (_kbhit())
+		{
+			const int key = _getch();
+			if (key == 0 || key == 224)
+			{
+				if (_kbhit())
+				{
+					_getch();
+				}
+				continue;
+			}
+			if (key == EOF || key == 26)
+			{
+				read.eof = true;
+				return read;
+			}
+			if (key == '\r' || key == '\n')
+			{
+				read.line = draft;
+				draft.clear();
+				return read;
+			}
+			if (key == '\b' || key == 127)
+			{
+				if (!draft.empty())
+				{
+					draft.pop_back();
+					read.edited = true;
+				}
+				continue;
+			}
+			if (key >= 32 && key < 127)
+			{
+				draft.push_back(static_cast<char>(key));
+				read.edited = true;
+			}
+		}
+		return read;
+	}
+
+} // namespace
 
 // Loads the entries, then alternates display, keyboard reads, and timer sleep.
 int main(int argc, char** argv)
@@ -65,42 +166,39 @@ int main(int argc, char** argv)
 	module.Start();
 
 	std::string error_message;
-	AsyncCall lines(
-		[]() -> std::optional<std::string>
-		{
-			std::string line;
-			if (!std::getline(std::cin, line))
-			{
-				return std::nullopt;
-			}
-			return line;
-		});
+	std::string draft;
+	[[maybe_unused]] const ConsoleInput console_input;
 	while (true)
 	{
-		redraw(console_messages, error_message, command_history, messages, messages.sink == nullptr);
-		std::optional<std::optional<std::string>> read;
-		std::size_t shown = messages.added;
-		while (!(read = lines.try_get()))
+		const bool show_messages = messages.sink == nullptr;
+		redraw(console_messages, error_message, command_history, messages, show_messages, draft);
+		auto shown = messages.lines;
+		std::optional<std::string> line;
+		bool eof = false;
+		while (!line.has_value() && !eof)
 		{
 			module.getTimer().sleep(std::chrono::milliseconds{20});
-			if (messages.sink == nullptr && messages.added > shown)
+			const KeyRead read = pollKeys(draft);
+			eof = read.eof;
+			line = read.line;
+			if (eof || line.has_value())
 			{
-				const std::size_t fresh = messages.added - shown;
-				const std::size_t start = fresh < messages.lines.size() ? messages.lines.size() - fresh : 0;
-				for (std::size_t i = start; i < messages.lines.size(); ++i)
-				{
-					std::cout << messages.lines[i] << std::endl;
-				}
-				shown = messages.added;
+				break;
+			}
+			const bool messages_changed = show_messages && messages.lines != shown;
+			if (read.edited || messages_changed)
+			{
+				redraw(console_messages, error_message, command_history, messages, show_messages, draft);
+				shown = messages.lines;
 			}
 		}
-		if (!read->has_value())
+		if (eof || !line.has_value())
 		{
 			break;
 		}
 
-		const std::string line = util::str::trim(**read);
-		const CommandResult result = handleCommand(line, console_messages.size());
+		const std::string text = util::str::trim(*line);
+		const CommandResult result = handleCommand(text, console_messages.size());
 		if (result.bQuit)
 		{
 			break;
@@ -108,7 +206,7 @@ int main(int argc, char** argv)
 		error_message = result.error_message;
 		if (error_message.empty() && result.index != static_cast<std::size_t>(-1))
 		{
-			applyCommand(console_messages[result.index], result, line, logic, module.getTimer(), command_history);
+			applyCommand(console_messages[result.index], result, text, logic, module.getTimer(), command_history);
 		}
 	}
 

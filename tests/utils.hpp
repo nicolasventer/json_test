@@ -55,10 +55,12 @@ bool VectorEquals(const Container& actual, Preds... preds) {
   return ok;
 }
 
-inline uint64_t fromCan(const std::string& data, size_t start_bit, double resolution = 1, double offset = 0) {
+// data is an integer or a bit string. The leftmost character is the high bit.
+template <class Data>
+uint64_t fromCan(const Data& data, size_t start_bit, double resolution = 1, double offset = 0) {
   const auto raw = std::bitset<64>(data).to_ullong();
   const auto scaled = static_cast<uint64_t>(static_cast<double>(raw) * resolution + offset);
-  return (std::bitset<64>(scaled) << start_bit).to_ullong();
+  return scaled << start_bit;
 }
 
 #define EXPECT_CONTAINS(...)                                                                 \

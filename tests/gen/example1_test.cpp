@@ -131,11 +131,11 @@ TEST_F(SuiteDispositif, TrameMoteur) {
   data_in_1.data = fromCan("1011", 4);
   logic.onReceiveDeviceCanMessageCommand(data_in_1);
 
-  // { "id": "ENGINE", "start_bit": 4, "data": [">=", "1011"] }
+  // { "id": "ENGINE", "start_bit": 4, "data": [">=", 11] }
   const CanMessageStatus* data_out_1 = module.expect.find_as<CanMessageStatus>(std::string("/device/can_message/status/") + std::to_string(256));
   ASSERT_NE(data_out_1, nullptr) << "aucun message \"ENGINE\" envoyé";
   EXPECT_EQ(data_out_1->id_code, 256u);
-  EXPECT_GE(data_out_1->data, fromCan("1011", 4));
+  EXPECT_GE(data_out_1->data, fromCan(11, 4));
 
   // { "id": "ENGINE", "start_bit": 4, "data": ["~=", "1011", 0] }
   const CanMessageStatus* data_out_2 = module.expect.find_as<CanMessageStatus>(std::string("/device/can_message/status/") + std::to_string(256));

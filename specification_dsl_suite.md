@@ -378,15 +378,17 @@ Cette section décrit les écritures qui s'écartent des règles générales.
 
 ### 11.1 Messages CAN
 
-Un message CAN s'écrit par un objet. La chaîne `data`, lorsqu'elle est présente, est un nombre binaire : le caractère de gauche est le bit de poids fort.
+Un message CAN s'écrit par un objet. `data`, lorsqu'il est présent, est l'entier du signal, avant `resolution` et `offset`. Ce champ est un nombre ou une chaîne.
 
-| Champ        | Type   | Description                                                    |
-| ------------ | ------ | -------------------------------------------------------------- |
-| `id`         | chaîne | Nom de la trame. Requis.                                       |
-| `data`       | chaîne | Suite de bits, écrite avec `0` et `1`. Optionnel.              |
-| `start_bit`  | nombre | Bit de départ, de 0 à 63. Requis si `data` est présent.        |
-| `resolution` | nombre | Facteur de l'entier des bits. Défaut 1. Seulement avec `data`. |
-| `offset`     | nombre | Ajouté après `resolution`. Défaut 0. Seulement avec `data`.    |
+| Champ        | Type             | Description                                                     |
+| ------------ | ---------------- | --------------------------------------------------------------- |
+| `id`         | chaîne           | Nom de la trame. Requis.                                        |
+| `data`       | nombre ou chaîne | Entier du signal, ou suite de bits `0` et `1`. Optionnel.      |
+| `start_bit`  | nombre           | Bit de départ, de 0 à 63. Requis si `data` est présent.         |
+| `resolution` | nombre           | Facteur de l'entier. Défaut 1. Seulement avec `data`.           |
+| `offset`     | nombre           | Ajouté après `resolution`. Défaut 0. Seulement avec `data`.     |
+
+Un nombre est un entier positif ou nul, au plus 2^53 - 1, et strictement inférieur à 2^(64 - start_bit). Une chaîne ne contient que `0` et `1`. Le caractère de gauche est le bit de poids fort. `start_bit` plus sa longueur ne dépasse pas 64. `"1011"` et `11` sont le même entier.
 
 Le champ `$comment` reste admis. Il documente l'objet et n'est pas un champ du message.
 
@@ -394,13 +396,21 @@ Le champ `$comment` reste admis. Il documente l'objet et n'est pas un champ du m
 
 Sans `data`, `start_bit`, `resolution` et `offset` sont interdits. `receive` n'écrit pas de valeur. `expect_send` ne vérifie pas de valeur. Seul `id` est lu.
 
-Avec `data`, la valeur est l'entier des bits multiplié par `resolution`, plus `offset`, puis placée à `start_bit`.
+Avec `data`, la valeur est cet entier multiplié par `resolution`, plus `offset`, puis placée à `start_bit`.
+
+```json
+["receive", "can_cmd", { "id": "ENGINE", "start_bit": 4, "data": 11 }]
+```
 
 ```json
 ["receive", "can_cmd", { "id": "ENGINE", "start_bit": 4, "data": "1011" }]
 ```
 
-`receive` écrit `id` en valeur exacte. `data` est une chaîne de bits exacte. `resolution` et `offset`, lorsqu'ils sont écrits, sont des nombres exacts.
+`receive` écrit `id` en valeur exacte. `data` est un entier exact, écrit en nombre ou en chaîne de bits. `resolution` et `offset`, lorsqu'ils sont écrits, sont des nombres exacts.
+
+```json
+["expect_send", "can_state", { "id": "ENGINE", "start_bit": 4, "data": [">=", 11] }]
+```
 
 ```json
 ["expect_send", "can_state", { "id": "ENGINE", "start_bit": 4, "data": [">=", "1011"] }]

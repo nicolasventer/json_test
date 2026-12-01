@@ -607,12 +607,25 @@ function asStart(value: any, where: string): number {
 	return value;
 }
 
-// Checks a bit string.
-// Only 0 and 1 are accepted, and the bits must fit after start.
-function asBits(value: any, start: number, where: string): string {
-	if (typeof value !== "string" || !/^[01]+$/.test(value)) fail(`${where}: "data" doit être une chaîne de 0 et de 1`);
-	if (start + value.length > 64) fail(`${where}: les bits dépassent 64`);
-	return value;
+// Writes an integer as a C++ literal.
+// A value past 32-bit int gets an ULL suffix.
+function intLiteral(value: number): string {
+	return value > 2147483647 ? `${value}ULL` : String(value);
+}
+
+// Checks CAN data.
+// A bit string stays a C++ string literal. A number becomes an integer literal.
+function asData(value: any, start: number, where: string): string {
+	if (typeof value === "string") {
+		if (!/^[01]+$/.test(value)) fail(`${where}: "data" doit être une chaîne de 0 et de 1`);
+		if (start + value.length > 64) fail(`${where}: "data" dépasse les bits restants`);
+		return cppString(value, where);
+	}
+	if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
+		fail(`${where}: "data" doit être un entier de 0 à 9007199254740991 ou une chaîne de 0 et de 1`);
+	}
+	if (value >= 2 ** (64 - start)) fail(`${where}: "data" dépasse les bits restants`);
+	return intLiteral(value);
 }
 
 // Checks an id name.
@@ -704,7 +717,7 @@ function readScale(value: Record<string, any>, where: string): { resolution: num
 }
 
 // Rejects placement fields when data is absent.
-// start_bit, resolution, and offset need a bit string.
+// start_bit, resolution, and offset need data.
 function refuseWithoutData(value: Record<string, any>, where: string): void {
 	for (const key of ["start_bit", "resolution", "offset"]) {
 		if (Object.hasOwn(value, key)) fail(`${where}: "${key}" exige "data"`);
@@ -713,8 +726,8 @@ function refuseWithoutData(value: Record<string, any>, where: string): void {
 
 // Builds a fromCan call.
 // Default resolution and offset are left out.
-function fromCanCall(bits: string, start: number, resolution: number, offset: number): string {
-	const args = [JSON.stringify(bits), String(start)];
+function fromCanCall(literal: string, start: number, resolution: number, offset: number): string {
+	const args = [literal, String(start)];
 	if (resolution !== 1 || offset !== 0) args.push(String(resolution));
 	if (offset !== 0) args.push(String(offset));
 	return `fromCan(${args.join(", ")})`;
@@ -731,7 +744,7 @@ function signalComment(value: Record<string, any>): Array<[string, any]> {
 	return entries;
 }
 
-// Reads id and an optional bit string for a receive.
+// Reads id and optional data for a receive.
 // Operators are rejected: a receive assigns exact values.
 function receivePayload(value: any, ids: IdMap, where: string): { id: string; code: number; data: string; source: string; comments: string[] } {
 	if (!isPlainObject(value)) fail(`${where}: objet attendu`);
@@ -744,9 +757,9 @@ function receivePayload(value: any, ids: IdMap, where: string): { id: string; co
 	} else {
 		if (!Object.hasOwn(value, "start_bit")) fail(`${where}: "start_bit" est requis`);
 		const start = asStart(value.start_bit, where);
-		const bits = asBits(value.data, start, where);
+		const raw = asData(value.data, start, where);
 		const scale = readScale(value, where);
-		data = fromCanCall(bits, start, scale.resolution, scale.offset);
+		data = fromCanCall(raw, start, scale.resolution, scale.offset);
 	}
 	return {
 		id,
@@ -783,11 +796,11 @@ function expectPayload(value: any, ids: IdMap, where: string): { id: string; cod
 		if (!Object.hasOwn(value, "start_bit")) fail(`${where}: "start_bit" est requis`);
 		const start = asStart(value.start_bit, where);
 		const dataCmp = asCompared(value.data, `${where}: "data"`);
-		const bits = asBits(dataCmp.raw, start, `${where}: "data"`);
+		const raw = asData(dataCmp.raw, start, `${where}: "data"`);
 		const scale = readScale(value, where);
 		fields.push({
 			path: "data",
-			value: fromCanCall(bits, start, scale.resolution, scale.offset),
+			value: fromCanCall(raw, start, scale.resolution, scale.offset),
 			isEnum: false,
 			operator: dataCmp.operator,
 			epsilon: dataCmp.epsilon === undefined ? "" : epsilonLiteral(dataCmp.epsilon, "ULL"),
@@ -833,7 +846,7 @@ function emptyCan(): CanView {
 }
 
 // Builds the CAN view for a receive.
-// id_code is exact. data stays empty when the bit string is absent.
+// id_code is exact. data stays empty when it is absent.
 function canReceive(value: any, ids: IdMap, where: string): { can: CanView; comments: string[] } {
 	const payload = receivePayload(value, ids, where);
 	return {

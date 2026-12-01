@@ -53,7 +53,7 @@
       "steps": [
         ["reset_expect"],
         ["receive", "/device/can_message/command", { "$comment": "Vitesse sur les bits à partir de start_bit", "id": "ENGINE", "start_bit": 4, "data": "1011" }],
-        ["expect_send", "/device/can_message/status", { "id": "ENGINE", "start_bit": 4, "data": [">=", "1011"] }],
+        ["expect_send", "/device/can_message/status", { "id": "ENGINE", "start_bit": 4, "data": [">=", 11] }],
         ["expect_send", "/device/can_message/status", { "id": "ENGINE", "start_bit": 4, "data": ["~=", "1011", 0] }],
         ["reset_expect"],
         ["expect_not_send", "/device/can_message/status", { "id": "ALARM" }]

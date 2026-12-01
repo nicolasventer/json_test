@@ -573,7 +573,7 @@ function sourceComment(entries: Array<[string, any]>, where: string): string {
 // It must land inside a 64-bit word.
 function asStart(value: any, where: string): number {
 	if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > 63) {
-		fail(`${where}: "start" doit être un entier entre 0 et 63`);
+		fail(`${where}: "start_bit" doit être un entier entre 0 et 63`);
 	}
 	return value;
 }
@@ -690,16 +690,16 @@ function packFromArgs(args: string[]): Pack {
 	fail(`argument inconnu "${args.join(" ")}"`);
 }
 
-// Reads id, start, and data for a receive.
+// Reads id, start_bit, and data for a receive.
 // Operators are rejected: a receive assigns exact values.
 function receivePayload(value: any, ids: IdMap, pack: Pack, where: string): { id: string; code: number; data: bigint; source: string; comments: string[] } {
 	if (!isPlainObject(value)) fail(`${where}: objet attendu`);
-	allowKeys(value, ["id", "start", "data"], where);
-	if (!Object.hasOwn(value, "id") || !Object.hasOwn(value, "start") || !Object.hasOwn(value, "data")) {
-		fail(`${where}: "id", "start" et "data" sont requis`);
+	allowKeys(value, ["id", "start_bit", "data"], where);
+	if (!Object.hasOwn(value, "id") || !Object.hasOwn(value, "start_bit") || !Object.hasOwn(value, "data")) {
+		fail(`${where}: "id", "start_bit" et "data" sont requis`);
 	}
 	const id = asIdName(value.id, where);
-	const start = asStart(value.start, where);
+	const start = asStart(value.start_bit, where);
 	const bits = asBits(value.data, start, where);
 	return {
 		id,
@@ -708,7 +708,7 @@ function receivePayload(value: any, ids: IdMap, pack: Pack, where: string): { id
 		source: sourceComment(
 			[
 				["id", value.id],
-				["start", value.start],
+				["start_bit", value.start_bit],
 				["data", value.data],
 			],
 			where,
@@ -718,7 +718,7 @@ function receivePayload(value: any, ids: IdMap, pack: Pack, where: string): { id
 }
 
 // Reads an expect_send object.
-// id and data may be comparators; start only places the bits.
+// id and data may be comparators; start_bit only places the bits.
 function expectPayload(
 	value: any,
 	ids: IdMap,
@@ -726,11 +726,11 @@ function expectPayload(
 	where: string,
 ): { id: string; code: number; fields: FieldView[]; source: string; comments: string[] } {
 	if (!isPlainObject(value)) fail(`${where}: objet attendu`);
-	allowKeys(value, ["id", "start", "data"], where);
-	if (!Object.hasOwn(value, "id") || !Object.hasOwn(value, "start") || !Object.hasOwn(value, "data")) {
-		fail(`${where}: "id", "start" et "data" sont requis`);
+	allowKeys(value, ["id", "start_bit", "data"], where);
+	if (!Object.hasOwn(value, "id") || !Object.hasOwn(value, "start_bit") || !Object.hasOwn(value, "data")) {
+		fail(`${where}: "id", "start_bit" et "data" sont requis`);
 	}
-	const start = asStart(value.start, where);
+	const start = asStart(value.start_bit, where);
 	const idCmp = asCompared(value.id, `${where}: "id"`);
 	const id = asIdName(idCmp.raw, `${where}: "id"`);
 	const code = idCodeOf(ids, id, where);
@@ -763,7 +763,7 @@ function expectPayload(
 		source: sourceComment(
 			[
 				["id", value.id],
-				["start", value.start],
+				["start_bit", value.start_bit],
 				["data", value.data],
 			],
 			where,

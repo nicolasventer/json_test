@@ -361,27 +361,27 @@ Cette section décrit les écritures qui s'écartent des règles générales.
 
 Un message CAN s'écrit par un objet. Cette écriture est indépendante du standard LSB first ou MSB first : les mêmes champs sont utilisés dans les deux cas.
 
-| Champ   | Type   | Description                                           |
-| ------- | ------ | ----------------------------------------------------- |
-| `id`    | chaîne | Nom de la trame.                                      |
-| `start` | nombre | Bit de départ.                                        |
-| `data`  | chaîne | Suite de bits, écrite avec les caractères `0` et `1`. |
+| Champ       | Type   | Description                                           |
+| ----------- | ------ | ----------------------------------------------------- |
+| `id`        | chaîne | Nom de la trame.                                      |
+| `start_bit` | nombre | Bit de départ.                                        |
+| `data`      | chaîne | Suite de bits, écrite avec les caractères `0` et `1`. |
 
 Le champ `$comment` reste admis. Il documente l'objet et n'est pas un champ du message.
 
 `receive` et `expect_send` gardent leur syntaxe. L'objet CAN est l'argument de données.
 
 ```json
-["receive", "can_cmd", { "id": "ENGINE", "start": 4, "data": "1011" }]
+["receive", "can_cmd", { "id": "ENGINE", "start_bit": 4, "data": "1011" }]
 ```
 
-`receive` écrit `id`, `start` et `data` en valeurs exactes.
+`receive` écrit `id`, `start_bit` et `data` en valeurs exactes.
 
 ```json
-["expect_send", "can_state", { "id": "ENGINE", "start": 4, "data": [">=", "1011"] }]
+["expect_send", "can_state", { "id": "ENGINE", "start_bit": 4, "data": [">=", "1011"] }]
 ```
 
-`expect_send` accepte sur `id` et `data` les opérateurs de comparaison de la section 5.2.1. `start` indique le bit de départ.
+`expect_send` accepte sur `id` et `data` les opérateurs de comparaison de la section 5.2.1. `start_bit` indique le bit de départ.
 
 Pour un message CAN, `expect_not_send` prend un objet en paramètre supplémentaire. La forme générale reste `["expect_not_send", topic]`.
 

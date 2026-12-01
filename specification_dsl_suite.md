@@ -99,17 +99,21 @@ Exemple :
 
 Un champ peut être une liste.
 
-Dans `receive`, la liste s'écrit par ses éléments, dans l'ordre des cases. Chaque élément est une valeur exacte, scalaire ou objet.
+Dans `receive`, la liste s'écrit par ses éléments, dans l'ordre des cases. Chaque élément est une valeur exacte : scalaire, objet ou liste.
 
 ```json
 ["receive", "config", { "probe": { "kind": "TEMP" }, "limits": [{ "level": "WARN", "value": 30.5 }, { "level": "FAULT", "value": 40 }] }]
 ```
 
+```json
+["receive", "config", { "matrix": [[1, 2], [3]] }]
+```
+
 Dans `expect_send`, la liste est comparée avec les opérateurs de la section 5.2.2.
 
-Une liste dans un élément de liste n'est pas admise.
+Un élément de liste peut être un scalaire, un objet ou une liste. Un objet peut contenir une liste. Cette imbrication peut se répéter. Dans `receive`, chaque liste reste une suite de valeurs exactes. Dans `expect_send`, une liste imbriquée est le tableau placé après `:` ou l'opérande de `=`.
 
-Le nom d'enum d'un champ est associé à son chemin. Un objet imbriqué se note avec des points : `probe.kind`. Dans une liste, l'index se note `*` : `limits.*.level`. Cette clé couvre chaque case. Une clé qui nomme un index précis prime sur la clé étoilée.
+Le nom d'enum d'un champ est associé à son chemin. Un objet imbriqué se note avec des points : `probe.kind`. Dans une liste, l'index se note `*`. Chaque index, à chaque profondeur, se note ainsi : `limits.*.level`, `rows.*.*`, `groups.*.limits.*.level`. Cette clé couvre chaque case de ce niveau. Une clé qui nomme un index précis prime sur la clé étoilée.
 
 ## 5. Vérifications
 
@@ -166,10 +170,13 @@ Dans `expect_send`, une liste se compare avec un opérateur. Le tableau placé d
 
 Un objet listé suit la comparaison partielle de la section 5.1 : les champs en plus de l'élément réel sont admis, et les opérateurs de la section 5.2.1 s'appliquent à ses feuilles.
 
+Une liste imbriquée s'écrit par le tableau placé après `:` ou par `=`. Elle suit l'égalité ordonnée : même longueur, même ordre, comparaison de la case `i` avec l'élément `i`. Un objet peut contenir une telle liste. L'imbrication peut continuer. Dans un élément de `!=`, `contains` ou `not_contains`, cette égalité fait partie du prédicat de l'élément. Une liste écrite avec `!=`, `contains` ou `not_contains` n'est pas admise à l'intérieur d'une liste.
+
 Opérateur `=`
 
 - même longueur et même ordre
 - la case `i` est comparée à l'élément `i`
+- un élément qui est une liste suit les mêmes règles
 - `["=", []]` réussit seulement si la liste réelle est vide
 
 Opérateur `!=`
@@ -205,6 +212,18 @@ Une paire opérateur-valeur, comme `["=", "READY"]` ou `[">", 20]`, reste une co
 
 ```json
 ["expect_send", "measure", { "samples": ["not_contains", [{ "level": "INFO" }]] }]
+```
+
+```json
+["expect_send", "measure", { "matrix": [[1, 2], [3]] }]
+```
+
+```json
+["expect_send", "measure", { "groups": ["=", [{ "limits": [{ "level": "WARN", "value": [">=", 30] }] }]] }]
+```
+
+```json
+["expect_send", "measure", { "rows": ["contains", [[1, 2], ["=", [3, 4]]]] }]
 ```
 
 ### 5.3 `expect_send`
@@ -351,7 +370,7 @@ Une suite est invalide lorsque :
 - un opérateur de comparaison est invalide ;
 - un type de valeur est incompatible ;
 - `$comment` n'est pas une chaîne ;
-- une liste contient une liste.
+- une liste imbriquée utilise `!=`, `contains` ou `not_contains`.
 
 ## 11. Cas particuliers
 

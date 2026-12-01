@@ -35,7 +35,7 @@ type TypeCatalog = Record<string, TypeInfo>;
 
 type IdMap = Record<string, number>;
 
-type FieldView = {
+export type FieldView = {
 	path: string;
 	value: string;
 	isEnum: boolean;
@@ -259,15 +259,25 @@ function cppExpr(cppPath: string, leaf: Omit<FieldView, "path" | "is_resize">): 
 }
 
 // Accesses a field of a vector element from the lambda parameter.
-// The element path itself refers to item.
+// The element path itself refers to item. A leading index stays a subscript.
 function itemAccess(elementPath: string, fieldPath: string): string {
 	if (fieldPath === elementPath) return "item";
-	return `item.${cppMemberPath(fieldPath.slice(elementPath.length + 1))}`;
+	const member = cppMemberPath(fieldPath.slice(elementPath.length + 1));
+	if (member.startsWith("[")) return `item${member}`;
+	return `item.${member}`;
 }
 
-// Tells a nested list apart from a scalar comparator.
-function isNestedList(value: any, where: string): boolean {
-	return Array.isArray(value) && (vectorKind(value, where) !== undefined || !isComparatorOp(value[0]));
+// Reads the elements of a nested equality list.
+// A bare array or = is that list. A scalar comparator returns undefined.
+// !=, contains and not_contains are rejected here.
+function equalityElements(value: any, where: string): any[] | undefined {
+	if (!Array.isArray(value)) return undefined;
+	if (value.length === 0) return value;
+	const kind = vectorKind(value, where);
+	if (kind === "eq") return value[1];
+	if (kind !== undefined) fail(`${where}: ${listOpName(kind)} n'est pas admis dans une liste`);
+	if (!isComparatorOp(value[0])) return value;
+	return undefined;
 }
 
 // Recognizes a list operator.
@@ -299,17 +309,21 @@ function vectorCheck(kind: Exclude<ListKind, "eq">): VectorCheck {
 	return "LIST_NE";
 }
 
-// Appends one ordered-equality leaf.
-// A nested list is rejected. A comparator stays a scalar leaf.
+// Appends one ordered-equality value.
+// An object walks its fields. A nested : or = list checks size and elements.
 function appendEqualityLeaf(fields: FieldView[], value: any, fieldPath: string, enumFieldMap: Record<string, string>, where: string): void {
 	if (isPlainObject(value)) {
 		for (const [key, child] of Object.entries(value)) {
 			if (key === "$comment") fail(`${where}: "$comment" n'est pas admis dans un objet imbriqué`);
-			appendEqualityLeaf(fields, child, `${fieldPath}.${key}`, enumFieldMap, where);
+			appendEqualityLeaf(fields, child, `${fieldPath}.${key}`, enumFieldMap, `${where}.${key}`);
 		}
 		return;
 	}
-	if (isNestedList(value, where)) fail(`${where}: vecteur dans un élément de vecteur`);
+	const elements = equalityElements(value, where);
+	if (elements !== undefined) {
+		appendListEquality(fields, fieldPath, elements, enumFieldMap, where);
+		return;
+	}
 	fields.push(toField(fieldPath, value, enumFieldMap, where));
 }
 
@@ -330,31 +344,40 @@ function appendListEquality(fields: FieldView[], fieldPath: string, elements: an
 	});
 }
 
-// Builds the predicate of one vector element.
-// An object becomes the conjunction of its leaves. A nested vector is rejected.
-function elementExpr(element: any, elementPath: string, enumFieldMap: Record<string, string>, where: string): string {
-	if (isPlainObject(element)) {
+// Builds one ordered-equality predicate, including nested : and = lists.
+// An empty object adds no constraint. The size check stays.
+function listEqualityExpr(elements: any[], fieldPath: string, elementPath: string, enumFieldMap: Record<string, string>, where: string): string {
+	const sizeAccess = fieldPath === elementPath ? "item.size()" : `${itemAccess(elementPath, fieldPath)}.size()`;
+	const parts = [`${sizeAccess} == ${elements.length}`];
+	elements.forEach((element, index) => {
+		const expr = valueExpr(element, `${fieldPath}.${index}`, elementPath, enumFieldMap, `${where}[${index}]`);
+		if (expr !== "true") parts.push(expr);
+	});
+	return parts.join(" && ");
+}
+
+// Builds the predicate of one value reached from a vector element.
+// An object is the conjunction of its fields. A : or = list is an ordered equality.
+function valueExpr(value: any, fieldPath: string, elementPath: string, enumFieldMap: Record<string, string>, where: string): string {
+	if (isPlainObject(value)) {
 		const parts: string[] = [];
-		const walk = (node: Record<string, any>, prefix: string): void => {
-			for (const [key, child] of Object.entries(node)) {
-				if (key === "$comment") fail(`${where}: "$comment" n'est pas admis dans un objet imbriqué`);
-				const fieldPath = `${prefix}.${key}`;
-				if (isPlainObject(child)) {
-					walk(child, fieldPath);
-					continue;
-				}
-				if (isNestedList(child, where)) fail(`${where}: vecteur dans un élément de vecteur`);
-				parts.push(cppExpr(itemAccess(elementPath, fieldPath), readLeaf(fieldPath, child, enumFieldMap, where)));
-			}
-		};
-		walk(element, elementPath);
+		for (const [key, child] of Object.entries(value)) {
+			if (key === "$comment") fail(`${where}: "$comment" n'est pas admis dans un objet imbriqué`);
+			const childPath = `${fieldPath}.${key}`;
+			const childWhere = `${where}.${key}`;
+			const expr = valueExpr(child, childPath, elementPath, enumFieldMap, childWhere);
+			if (expr !== "true") parts.push(expr);
+		}
 		return parts.length === 0 ? "true" : parts.join(" && ");
 	}
-	if (isNestedList(element, where)) fail(`${where}: vecteur dans un élément de vecteur`);
-	if (Array.isArray(element)) {
-		return cppExpr("item", readLeaf(elementPath, element, enumFieldMap, where));
-	}
-	return cppExpr("item", readLeaf(elementPath, element, enumFieldMap, where));
+	const elements = equalityElements(value, where);
+	if (elements !== undefined) return listEqualityExpr(elements, fieldPath, elementPath, enumFieldMap, where);
+	return cppExpr(itemAccess(elementPath, fieldPath), readLeaf(fieldPath, value, enumFieldMap, where));
+}
+
+// Builds the predicate of one vector element.
+function elementExpr(element: any, elementPath: string, enumFieldMap: Record<string, string>, where: string): string {
+	return valueExpr(element, elementPath, elementPath, enumFieldMap, where);
 }
 
 // Reads $comment on the root data object.
@@ -372,14 +395,42 @@ function commentLines(value: any, where: string): string[] {
 }
 
 // Walks the data object of a receive or an expect_send.
-// assign is true for receive: a JSON array is a vector of exact values.
+// assign is true for receive: a JSON array is a vector of exact values, nested the same way.
 // In expect_send, a bare array is an ordered equality.
 // Skips a root $comment. A $comment inside a nested object is an error.
 function collectFields(value: any, enumFieldMap: Record<string, string>, where: string, assign: boolean): { fields: FieldView[]; vectors: VectorView[] } {
 	if (!isPlainObject(value)) fail(`${where}: objet attendu`);
 	const fields: FieldView[] = [];
 	const vectors: VectorView[] = [];
-	const walk = (node: Record<string, any>, prefix: string, inVector: boolean): void => {
+	// Writes one receive list: resize, then each exact element. A nested list repeats this.
+	function appendReceiveList(fieldPath: string, elements: any[], listWhere: string): void {
+		fields.push({
+			path: cppMemberPath(fieldPath),
+			value: String(elements.length),
+			isEnum: false,
+			operator: "EQ",
+			epsilon: "",
+			integer_near: false,
+			is_resize: true,
+		});
+		elements.forEach((element: any, index: number) => {
+			const elementPath = `${fieldPath}.${index}`;
+			const elementWhere = `${listWhere}[${index}]`;
+			if (isPlainObject(element)) {
+				walk(element, elementPath, true);
+				return;
+			}
+			if (Array.isArray(element)) {
+				if (element.length > 0 && (vectorKind(element, elementWhere) !== undefined || isComparatorOp(element[0]))) {
+					fail(`${elementWhere}: valeur exacte attendue`);
+				}
+				appendReceiveList(elementPath, element, elementWhere);
+				return;
+			}
+			fields.push(toField(elementPath, element, enumFieldMap, elementWhere));
+		});
+	}
+	function walk(node: Record<string, any>, prefix: string, inVector: boolean): void {
 		for (const [key, child] of Object.entries(node)) {
 			if (key === "$comment") {
 				if (prefix.length > 0) fail(`${where}: "$comment" n'est pas admis dans un objet imbriqué`);
@@ -396,7 +447,6 @@ function collectFields(value: any, enumFieldMap: Record<string, string>, where: 
 				const kind = vectorKind(child, fieldWhere);
 				if (kind !== undefined) {
 					if (assign) fail(`${fieldWhere}: ${listOpName(kind)} n'est pas admis dans un receive`);
-					if (inVector) fail(`${fieldWhere}: vecteur dans un élément de vecteur`);
 					if (kind === "eq") {
 						appendListEquality(fields, fieldPath, child[1], enumFieldMap, fieldWhere);
 						continue;
@@ -412,37 +462,18 @@ function collectFields(value: any, enumFieldMap: Record<string, string>, where: 
 					continue;
 				}
 				if (!isComparatorOp(child[0])) {
-					if (inVector) fail(`${fieldWhere}: vecteur dans un élément de vecteur`);
 					if (!assign) {
 						appendListEquality(fields, fieldPath, child, enumFieldMap, fieldWhere);
 						continue;
 					}
-					fields.push({
-						path: cppMemberPath(fieldPath),
-						value: String(child.length),
-						isEnum: false,
-						operator: "EQ",
-						epsilon: "",
-						integer_near: false,
-						is_resize: true,
-					});
-					child.forEach((element: any, index: number) => {
-						const elementPath = `${fieldPath}.${index}`;
-						const elementWhere = `${fieldWhere}[${index}]`;
-						if (isPlainObject(element)) {
-							walk(element, elementPath, true);
-							return;
-						}
-						if (Array.isArray(element)) fail(`${elementWhere}: vecteur dans un élément de vecteur`);
-						fields.push(toField(elementPath, element, enumFieldMap, elementWhere));
-					});
+					appendReceiveList(fieldPath, child, fieldWhere);
 					continue;
 				}
 				if (inVector) fail(`${fieldWhere}: valeur exacte attendue`);
 			}
 			fields.push(toField(fieldPath, child, enumFieldMap, fieldWhere));
 		}
-	};
+	}
 	walk(value, "", false);
 	return { fields, vectors };
 }
@@ -493,7 +524,7 @@ function asTest(value: any, index: number): JsonTest {
 
 // Validates the document root.
 // Requires name, use_virtual_time, and tests.
-function asSuite(value: any): JsonTestSuite {
+export function asSuite(value: any): JsonTestSuite {
 	if (!isPlainObject(value)) fail("la suite doit être un objet");
 	if (typeof value.name !== "string") fail('champ "name" manquant');
 	if (typeof value.use_virtual_time !== "boolean") fail('champ "use_virtual_time" manquant');
@@ -507,7 +538,7 @@ function asSuite(value: any): JsonTestSuite {
 
 // Reads the type catalog.
 // Each entry has topicList and enumFieldMap. isCan is optional and means false when absent.
-function asTypeCatalog(value: any): TypeCatalog {
+export function asTypeCatalog(value: any): TypeCatalog {
 	if (!isPlainObject(value)) fail("types.json: objet attendu");
 	const catalog: TypeCatalog = {};
 	for (const [typeName, info] of Object.entries(value)) {
@@ -962,7 +993,7 @@ function toStepView(
 
 // Assembles the view for the C++ file.
 // Resets the variable counters at the start of each test.
-function toView(suite: JsonTestSuite, catalog: TypeCatalog, ids: IdMap): View {
+export function toView(suite: JsonTestSuite, catalog: TypeCatalog, ids: IdMap): View {
 	return {
 		suite_class: toCppName(suite.name, "nom de suite"),
 		use_virtual_time: suite.use_virtual_time,

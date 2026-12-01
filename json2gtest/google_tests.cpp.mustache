@@ -39,7 +39,9 @@ TEST_F({{suite_class}}, {{method}}) {
 {{#is_can}}
   {{type_name}} {{var_name}}{};
   {{var_name}}.id_code = {{can.id_code}};
+{{#can.data}}
   {{var_name}}.data = {{can.data}};
+{{/can.data}}
   logic.onReceive{{topic_pascal}}({{var_name}});
 {{/is_can}}
 {{^is_can}}

@@ -359,29 +359,39 @@ Cette section décrit les écritures qui s'écartent des règles générales.
 
 ### 11.1 Messages CAN
 
-Un message CAN s'écrit par un objet. Cette écriture est indépendante du standard LSB first ou MSB first : les mêmes champs sont utilisés dans les deux cas.
+Un message CAN s'écrit par un objet. La chaîne `data`, lorsqu'elle est présente, est un nombre binaire : le caractère de gauche est le bit de poids fort.
 
-| Champ       | Type   | Description                                           |
-| ----------- | ------ | ----------------------------------------------------- |
-| `id`        | chaîne | Nom de la trame.                                      |
-| `start_bit` | nombre | Bit de départ.                                        |
-| `data`      | chaîne | Suite de bits, écrite avec les caractères `0` et `1`. |
+| Champ        | Type   | Description                                                    |
+| ------------ | ------ | -------------------------------------------------------------- |
+| `id`         | chaîne | Nom de la trame. Requis.                                       |
+| `data`       | chaîne | Suite de bits, écrite avec `0` et `1`. Optionnel.              |
+| `start_bit`  | nombre | Bit de départ, de 0 à 63. Requis si `data` est présent.        |
+| `resolution` | nombre | Facteur de l'entier des bits. Défaut 1. Seulement avec `data`. |
+| `offset`     | nombre | Ajouté après `resolution`. Défaut 0. Seulement avec `data`.    |
 
 Le champ `$comment` reste admis. Il documente l'objet et n'est pas un champ du message.
 
 `receive` et `expect_send` gardent leur syntaxe. L'objet CAN est l'argument de données.
 
+Sans `data`, `start_bit`, `resolution` et `offset` sont interdits. `receive` n'écrit pas de valeur. `expect_send` ne vérifie pas de valeur. Seul `id` est lu.
+
+Avec `data`, la valeur est l'entier des bits multiplié par `resolution`, plus `offset`, puis placée à `start_bit`.
+
 ```json
 ["receive", "can_cmd", { "id": "ENGINE", "start_bit": 4, "data": "1011" }]
 ```
 
-`receive` écrit `id`, `start_bit` et `data` en valeurs exactes.
+`receive` écrit `id` en valeur exacte. `data` est une chaîne de bits exacte. `resolution` et `offset`, lorsqu'ils sont écrits, sont des nombres exacts.
 
 ```json
 ["expect_send", "can_state", { "id": "ENGINE", "start_bit": 4, "data": [">=", "1011"] }]
 ```
 
-`expect_send` accepte sur `id` et `data` les opérateurs de comparaison de la section 5.2.1. `start_bit` indique le bit de départ.
+`expect_send` accepte sur `id` et `data` les opérateurs de comparaison de la section 5.2.1. `start_bit`, `resolution` et `offset` ne sont pas des opérateurs.
+
+```json
+["receive", "can_cmd", { "id": "ENGINE" }]
+```
 
 Pour un message CAN, `expect_not_send` prend un objet en paramètre supplémentaire. La forme générale reste `["expect_not_send", topic]`.
 

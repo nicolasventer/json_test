@@ -6,8 +6,6 @@ import tpl from "./google_tests.cpp.mustache?raw";
 
 type Operator = "EQ" | "NE" | "GT" | "GE" | "LT" | "LE" | "NEAR";
 
-type Pack = (bits: string, start: number) => bigint;
-
 type Step =
 	| ["reset_expect"]
 	| ["sleep_ms", number]
@@ -554,7 +552,7 @@ function typeForTopic(catalog: TypeCatalog, topic: string, where: string): TypeI
 function formatToken(value: any, where: string): string {
 	if (typeof value === "string") return JSON.stringify(value);
 	if (typeof value === "number") {
-		if (!Number.isInteger(value)) fail(`${where}: nombre entier attendu`);
+		if (!Number.isFinite(value)) fail(`${where}: nombre fini attendu`);
 		return String(value);
 	}
 	if (Array.isArray(value)) return `[${value.map((item) => formatToken(item, where)).join(", ")}]`;
@@ -653,89 +651,90 @@ function u32Literal(value: number): string {
 	return `${value}u`;
 }
 
-// Writes a uint64 literal.
-// Hex keeps the packed bits readable.
-function u64Literal(value: bigint): string {
-	return `0x${value.toString(16).toUpperCase()}ULL`;
-}
-
 // Writes an integer threshold with the field's suffix.
 function epsilonLiteral(value: number, suffix: "u" | "ULL"): string {
 	return `${value}${suffix}`;
 }
 
-// Places a bit string with the left bit as the high bit.
-// The result is then shifted by start.
-function packMsb(bits: string, start: number): bigint {
-	let value = 0n;
-	for (const ch of bits) value = (value << 1n) | (ch === "1" ? 1n : 0n);
-	return value << BigInt(start);
-}
-
-// Places a bit string with the first character at start.
-// The following characters occupy the higher bits.
-function packLsb(bits: string, start: number): bigint {
-	let value = 0n;
-	for (let i = 0; i < bits.length; i++) {
-		if (bits[i] === "1") value |= 1n << BigInt(start + i);
-	}
+// Checks a finite scale number.
+// resolution and offset both use it.
+function asScale(value: any, name: string, where: string): number {
+	if (typeof value !== "number" || !Number.isFinite(value)) fail(`${where}: "${name}" doit être un nombre`);
 	return value;
 }
 
-// Chooses the bit order from the process arguments.
-// MSB is the default. --lsb selects the other order.
-function packFromArgs(args: string[]): Pack {
-	if (args.length === 0) return packMsb;
-	if (args.length === 1 && args[0] === "--lsb") return packLsb;
-	fail(`argument inconnu "${args.join(" ")}"`);
+// Reads resolution and offset.
+// A missing field becomes 1 or 0.
+function readScale(value: Record<string, any>, where: string): { resolution: number; offset: number } {
+	return {
+		resolution: Object.hasOwn(value, "resolution") ? asScale(value.resolution, "resolution", where) : 1,
+		offset: Object.hasOwn(value, "offset") ? asScale(value.offset, "offset", where) : 0,
+	};
 }
 
-// Reads id, start_bit, and data for a receive.
-// Operators are rejected: a receive assigns exact values.
-function receivePayload(value: any, ids: IdMap, pack: Pack, where: string): { id: string; code: number; data: bigint; source: string; comments: string[] } {
-	if (!isPlainObject(value)) fail(`${where}: objet attendu`);
-	allowKeys(value, ["id", "start_bit", "data"], where);
-	if (!Object.hasOwn(value, "id") || !Object.hasOwn(value, "start_bit") || !Object.hasOwn(value, "data")) {
-		fail(`${where}: "id", "start_bit" et "data" sont requis`);
+// Rejects placement fields when data is absent.
+// start_bit, resolution, and offset need a bit string.
+function refuseWithoutData(value: Record<string, any>, where: string): void {
+	for (const key of ["start_bit", "resolution", "offset"]) {
+		if (Object.hasOwn(value, key)) fail(`${where}: "${key}" exige "data"`);
 	}
+}
+
+// Builds a fromCan call.
+// Default resolution and offset are left out.
+function fromCanCall(bits: string, start: number, resolution: number, offset: number): string {
+	const args = [JSON.stringify(bits), String(start)];
+	if (resolution !== 1 || offset !== 0) args.push(String(resolution));
+	if (offset !== 0) args.push(String(offset));
+	return `fromCan(${args.join(", ")})`;
+}
+
+// Lists the CAN fields for the source comment.
+// Placement fields appear only when data is written.
+function signalComment(value: Record<string, any>): Array<[string, any]> {
+	const entries: Array<[string, any]> = [["id", value.id]];
+	if (!Object.hasOwn(value, "data")) return entries;
+	entries.push(["start_bit", value.start_bit], ["data", value.data]);
+	if (Object.hasOwn(value, "resolution")) entries.push(["resolution", value.resolution]);
+	if (Object.hasOwn(value, "offset")) entries.push(["offset", value.offset]);
+	return entries;
+}
+
+// Reads id and an optional bit string for a receive.
+// Operators are rejected: a receive assigns exact values.
+function receivePayload(value: any, ids: IdMap, where: string): { id: string; code: number; data: string; source: string; comments: string[] } {
+	if (!isPlainObject(value)) fail(`${where}: objet attendu`);
+	allowKeys(value, ["id", "start_bit", "data", "resolution", "offset"], where);
+	if (!Object.hasOwn(value, "id")) fail(`${where}: "id" est requis`);
 	const id = asIdName(value.id, where);
-	const start = asStart(value.start_bit, where);
-	const bits = asBits(value.data, start, where);
+	let data = "";
+	if (!Object.hasOwn(value, "data")) {
+		refuseWithoutData(value, where);
+	} else {
+		if (!Object.hasOwn(value, "start_bit")) fail(`${where}: "start_bit" est requis`);
+		const start = asStart(value.start_bit, where);
+		const bits = asBits(value.data, start, where);
+		const scale = readScale(value, where);
+		data = fromCanCall(bits, start, scale.resolution, scale.offset);
+	}
 	return {
 		id,
 		code: idCodeOf(ids, id, where),
-		data: pack(bits, start),
-		source: sourceComment(
-			[
-				["id", value.id],
-				["start_bit", value.start_bit],
-				["data", value.data],
-			],
-			where,
-		),
+		data,
+		source: sourceComment(signalComment(value), where),
 		comments: commentLines(value, where),
 	};
 }
 
 // Reads an expect_send object.
-// id and data may be comparators; start_bit only places the bits.
-function expectPayload(
-	value: any,
-	ids: IdMap,
-	pack: Pack,
-	where: string,
-): { id: string; code: number; fields: FieldView[]; source: string; comments: string[] } {
+// id and data may be comparators; data is checked only when it is written.
+function expectPayload(value: any, ids: IdMap, where: string): { id: string; code: number; fields: FieldView[]; source: string; comments: string[] } {
 	if (!isPlainObject(value)) fail(`${where}: objet attendu`);
-	allowKeys(value, ["id", "start_bit", "data"], where);
-	if (!Object.hasOwn(value, "id") || !Object.hasOwn(value, "start_bit") || !Object.hasOwn(value, "data")) {
-		fail(`${where}: "id", "start_bit" et "data" sont requis`);
-	}
-	const start = asStart(value.start_bit, where);
+	allowKeys(value, ["id", "start_bit", "data", "resolution", "offset"], where);
+	if (!Object.hasOwn(value, "id")) fail(`${where}: "id" est requis`);
 	const idCmp = asCompared(value.id, `${where}: "id"`);
 	const id = asIdName(idCmp.raw, `${where}: "id"`);
 	const code = idCodeOf(ids, id, where);
-	const dataCmp = asCompared(value.data, `${where}: "data"`);
-	const bits = asBits(dataCmp.raw, start, `${where}: "data"`);
 	const fields: FieldView[] = [
 		{
 			path: "id_code",
@@ -746,28 +745,30 @@ function expectPayload(
 			integer_near: idCmp.epsilon !== undefined,
 			is_resize: false,
 		},
-		{
+	];
+	if (!Object.hasOwn(value, "data")) {
+		refuseWithoutData(value, where);
+	} else {
+		if (!Object.hasOwn(value, "start_bit")) fail(`${where}: "start_bit" est requis`);
+		const start = asStart(value.start_bit, where);
+		const dataCmp = asCompared(value.data, `${where}: "data"`);
+		const bits = asBits(dataCmp.raw, start, `${where}: "data"`);
+		const scale = readScale(value, where);
+		fields.push({
 			path: "data",
-			value: u64Literal(pack(bits, start)),
+			value: fromCanCall(bits, start, scale.resolution, scale.offset),
 			isEnum: false,
 			operator: dataCmp.operator,
 			epsilon: dataCmp.epsilon === undefined ? "" : epsilonLiteral(dataCmp.epsilon, "ULL"),
 			integer_near: dataCmp.epsilon !== undefined,
 			is_resize: false,
-		},
-	];
+		});
+	}
 	return {
 		id,
 		code,
 		fields,
-		source: sourceComment(
-			[
-				["id", value.id],
-				["start_bit", value.start_bit],
-				["data", value.data],
-			],
-			where,
-		),
+		source: sourceComment(signalComment(value), where),
 		comments: commentLines(value, where),
 	};
 }
@@ -801,14 +802,14 @@ function emptyCan(): CanView {
 }
 
 // Builds the CAN view for a receive.
-// id_code and data are exact. The lookup key stays empty.
-function canReceive(value: any, ids: IdMap, pack: Pack, where: string): { can: CanView; comments: string[] } {
-	const payload = receivePayload(value, ids, pack, where);
+// id_code is exact. data stays empty when the bit string is absent.
+function canReceive(value: any, ids: IdMap, where: string): { can: CanView; comments: string[] } {
+	const payload = receivePayload(value, ids, where);
 	return {
 		can: {
 			...emptyCan(),
 			id_code: u32Literal(payload.code),
-			data: u64Literal(payload.data),
+			data: payload.data,
 			source_comment: payload.source,
 		},
 		comments: payload.comments,
@@ -817,8 +818,8 @@ function canReceive(value: any, ids: IdMap, pack: Pack, where: string): { can: C
 
 // Builds the CAN view for an expect_send.
 // The topic always gains a trailing slash for the VariantMap key.
-function canExpect(topic: string, value: any, ids: IdMap, pack: Pack, where: string): { can: CanView; comments: string[]; fields: FieldView[] } {
-	const payload = expectPayload(value, ids, pack, where);
+function canExpect(topic: string, value: any, ids: IdMap, where: string): { can: CanView; comments: string[]; fields: FieldView[] } {
+	const payload = expectPayload(value, ids, where);
 	return {
 		can: {
 			...emptyCan(),
@@ -882,7 +883,7 @@ function blankBefore(steps: Step[], index: number): boolean {
 }
 
 // Turns a step into its Mustache view.
-// Numbers data_in_N and data_out_N. A CAN topic packs bits; any other topic walks fields.
+// Numbers data_in_N and data_out_N. A CAN topic may call fromCan; any other topic walks fields.
 function toStepView(
 	step: Step,
 	index: number,
@@ -890,7 +891,6 @@ function toStepView(
 	counters: { dataIn: number; dataOut: number },
 	catalog: TypeCatalog,
 	ids: IdMap,
-	pack: Pack,
 	testName: string,
 ): StepView {
 	const where = `test "${testName}", étape ${index + 1}`;
@@ -910,7 +910,7 @@ function toStepView(
 			view.topic_pascal = toCppName(step[1], where);
 			view.var_name = `data_in_${++counters.dataIn}`;
 			if (info.isCan) {
-				const built = canReceive(step[2], ids, pack, where);
+				const built = canReceive(step[2], ids, where);
 				view.is_can = true;
 				view.can = built.can;
 				view.comment_lines = built.comments;
@@ -926,7 +926,7 @@ function toStepView(
 			view.type_name = info.typeName;
 			view.var_name = `data_out_${++counters.dataOut}`;
 			if (info.isCan) {
-				const built = canExpect(step[1], step[2], ids, pack, where);
+				const built = canExpect(step[1], step[2], ids, where);
 				view.is_can = true;
 				view.can = built.can;
 				view.comment_lines = built.comments;
@@ -962,7 +962,7 @@ function toStepView(
 
 // Assembles the view for the C++ file.
 // Resets the variable counters at the start of each test.
-function toView(suite: JsonTestSuite, catalog: TypeCatalog, ids: IdMap, pack: Pack): View {
+function toView(suite: JsonTestSuite, catalog: TypeCatalog, ids: IdMap): View {
 	return {
 		suite_class: toCppName(suite.name, "nom de suite"),
 		use_virtual_time: suite.use_virtual_time,
@@ -970,7 +970,7 @@ function toView(suite: JsonTestSuite, catalog: TypeCatalog, ids: IdMap, pack: Pa
 			const counters = { dataIn: 0, dataOut: 0 };
 			return {
 				method: toCppName(test.name, `test "${test.name}"`),
-				steps: test.steps.map((step, index) => toStepView(step, index, test.steps, counters, catalog, ids, pack, test.name)),
+				steps: test.steps.map((step, index) => toStepView(step, index, test.steps, counters, catalog, ids, test.name)),
 			};
 		}),
 	};
@@ -985,12 +985,11 @@ function readJson(filePath: string): any {
 }
 
 if (import.meta.main) {
-	const pack = packFromArgs(process.argv.slice(2));
 	const root = path.join(import.meta.dir, "..");
 	const suite = asSuite(readJson(path.join(root, "example1.json")));
 	const catalog = asTypeCatalog(readJson(path.join(root, "types.json")));
 	const ids = asIdMap(readJson(path.join(root, "can_ids.json")));
-	const view: View = toView(suite, catalog, ids, pack);
+	const view: View = toView(suite, catalog, ids);
 	const google_tests_content = mustache
 		.render(tpl, view, undefined, { escape: (v) => v })
 		.replace(/\\\r?\n/g, "")

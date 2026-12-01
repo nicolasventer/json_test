@@ -128,20 +128,20 @@ TEST_F(SuiteDispositif, TrameMoteur) {
   // { "id": "ENGINE", "start_bit": 4, "data": "1011" }
   CanMessageCommand data_in_1{};
   data_in_1.id_code = 256u;
-  data_in_1.data = 0xB0ULL;
+  data_in_1.data = fromCan("1011", 4);
   logic.onReceiveDeviceCanMessageCommand(data_in_1);
 
   // { "id": "ENGINE", "start_bit": 4, "data": [">=", "1011"] }
   const CanMessageStatus* data_out_1 = module.expect.find_as<CanMessageStatus>(std::string("/device/can_message/status/") + std::to_string(256));
   ASSERT_NE(data_out_1, nullptr) << "aucun message \"ENGINE\" envoyé";
   EXPECT_EQ(data_out_1->id_code, 256u);
-  EXPECT_GE(data_out_1->data, 0xB0ULL);
+  EXPECT_GE(data_out_1->data, fromCan("1011", 4));
 
   // { "id": "ENGINE", "start_bit": 4, "data": ["~=", "1011", 0] }
   const CanMessageStatus* data_out_2 = module.expect.find_as<CanMessageStatus>(std::string("/device/can_message/status/") + std::to_string(256));
   ASSERT_NE(data_out_2, nullptr) << "aucun message \"ENGINE\" envoyé";
   EXPECT_EQ(data_out_2->id_code, 256u);
-  EXPECT_LE(ABS_DIFF(data_out_2->data, 0xB0ULL), 0ULL);
+  EXPECT_LE(ABS_DIFF(data_out_2->data, fromCan("1011", 4)), 0ULL);
 
   module.expect.clear();
   // { "id": "ALARM" }

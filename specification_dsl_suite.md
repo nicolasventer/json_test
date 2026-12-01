@@ -157,6 +157,8 @@ Exemple :
 
 L'opérateur est appliqué au champ correspondant. Avec `~=`, la valeur observée est approximativement égale à la valeur attendue lorsque la différence absolue est inférieure ou égale au seuil. Le seuil est un nombre positif ou nul. Dans l'exemple, la température doit être comprise entre 24,5 et 25,5.
 
+Une égalité, écrite telle quelle ou par `=`, dont le nombre contient `.` produit `EXPECT_DOUBLE_EQ`. Le nombre est celui lu : `30.5` contient `.`. `40` et `20.0` sont des entiers et restent une égalité exacte. Dans un prédicat de `!=`, `contains` ou `not_contains`, l'égalité reste l'expression `==`.
+
 #### 5.2.2 Listes
 
 Dans `expect_send`, une liste se compare avec un opérateur. Le tableau placé directement après `:` est l'égalité `=`.

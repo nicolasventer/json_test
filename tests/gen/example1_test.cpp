@@ -188,7 +188,7 @@ TEST_F(SuiteDispositif, SondesEtSeuils) {
   ASSERT_NE(data_out_3, nullptr) << "aucun message \"/device/measure/status\" envoyé";
   EXPECT_EQ(data_out_3->samples.size(), 2);
   EXPECT_EQ(data_out_3->samples[0].level, EAlarmLevel::WARN);
-  EXPECT_EQ(data_out_3->samples[0].value, 30.5);
+  EXPECT_DOUBLE_EQ(data_out_3->samples[0].value, 30.5);
   EXPECT_EQ(data_out_3->samples[1].level, EAlarmLevel::FAULT);
   EXPECT_EQ(data_out_3->samples[1].value, 40);
 

@@ -4,7 +4,7 @@ import mustache from "mustache";
 // @ts-expect-error cannot handle raw
 import tpl from "./google_tests.cpp.mustache?raw";
 
-type Operator = "EQ" | "NE" | "GT" | "GE" | "LT" | "LE" | "NEAR";
+type Operator = "EQ" | "DOUBLE_EQ" | "NE" | "GT" | "GE" | "LT" | "LE" | "NEAR";
 
 type Step =
 	| ["reset_expect"]
@@ -205,6 +205,13 @@ function cppMemberPath(fieldPath: string): string {
 		.replace(/\.\[/g, "[");
 }
 
+// Equality of a number whose literal contains '.' uses EXPECT_DOUBLE_EQ.
+// An integer, a string, or any other scalar stays EXPECT_EQ.
+function eqOperator(value: any): Operator {
+	if (typeof value === "number" && String(value).includes(".")) return "DOUBLE_EQ";
+	return "EQ";
+}
+
 // Reads a scalar leaf or a comparison operator.
 // The enum type comes from the logical path. ~= keeps its threshold.
 function readLeaf(fieldPath: string, value: any, enumFieldMap: Record<string, string>, where: string): Omit<FieldView, "path" | "is_resize"> {
@@ -225,10 +232,10 @@ function readLeaf(fieldPath: string, value: any, enumFieldMap: Record<string, st
 		}
 		if (value.length !== 2) fail(`${where}: ${op} attend une valeur`);
 		const token = cppToken(value[1], where, enumType);
-		return { value: token.value, isEnum: token.isEnum, operator, epsilon: "", integer_near: false };
+		return { value: token.value, isEnum: token.isEnum, operator: operator === "EQ" ? eqOperator(value[1]) : operator, epsilon: "", integer_near: false };
 	}
 	const token = cppToken(value, where, enumType);
-	return { value: token.value, isEnum: token.isEnum, operator: "EQ", epsilon: "", integer_near: false };
+	return { value: token.value, isEnum: token.isEnum, operator: eqOperator(value), epsilon: "", integer_near: false };
 }
 
 // Builds a FieldView for a leaf or a comparator.
@@ -242,6 +249,7 @@ function toField(fieldPath: string, value: any, enumFieldMap: Record<string, str
 function cppExpr(cppPath: string, leaf: Omit<FieldView, "path" | "is_resize">): string {
 	switch (leaf.operator) {
 		case "EQ":
+		case "DOUBLE_EQ":
 			return `${cppPath} == ${leaf.value}`;
 		case "NE":
 			return `${cppPath} != ${leaf.value}`;

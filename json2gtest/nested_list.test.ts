@@ -86,6 +86,18 @@ describe("listes imbriquées", () => {
 		]);
 	});
 
+	test("un nombre qui contient '.' est une égalité de double", () => {
+		const step = steps([
+			["expect_send", "/device/measure/status", { temperature: 30.5, humidity: 40, ratio: ["=", 1.25], other: ["!=", 1.5] }],
+		])[0]!;
+		expect(expectLines(step.fields)).toEqual([
+			"EXPECT_DOUBLE_EQ(data_out_1->temperature, 30.5);",
+			"EXPECT_EQ(data_out_1->humidity, 40);",
+			"EXPECT_DOUBLE_EQ(data_out_1->ratio, 1.25);",
+			"EXPECT_NE(data_out_1->other, 1.5);",
+		]);
+	});
+
 	test("le tableau nu est la même égalité ordonnée", () => {
 		const step = steps([["expect_send", "/device/measure/status", { matrix: [[1, 2], [3]] }]])[0]!;
 		expect(expectLines(step.fields)).toEqual([

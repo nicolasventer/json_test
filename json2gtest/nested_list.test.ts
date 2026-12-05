@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import mustache from "mustache";
+// @ts-expect-error cannot handle raw
+import tpl from "./google_tests.cpp.mustache?raw";
 import { asSuite, asTypeCatalog, toView, type FieldView } from "./index";
 
 const catalog = asTypeCatalog({
@@ -156,5 +159,219 @@ describe("listes imbriquées", () => {
 		expect(() => steps([["expect_send", "/device/measure/status", { rows: ["not_contains", [{ inner: ["not_contains", [1]] }]] }]])).toThrow(
 			"not_contains n'est pas admis dans une liste",
 		);
+	});
+});
+
+function render(body: any[]): string {
+	const view = toView(
+		asSuite({
+			name: "Suite",
+			use_virtual_time: true,
+			tests: [{ name: "Cas", steps: body }],
+		}),
+		catalog,
+		{},
+	);
+	return mustache.render(tpl, view, undefined, { escape: (value) => value });
+}
+
+describe("répétitions", () => {
+	test("periodic_receive arme une réception et periodic_expect_send efface le topic", () => {
+		const armed = steps([
+			["periodic_receive", 100, "/device/config/status", { interval_ms: 100 }],
+			["periodic_expect_send", 100, "/device/measure/status", { temperature: [">=", 20] }],
+		]);
+		expect(armed[0]!.is_periodic_receive).toBe(true);
+		expect(armed[0]!.is_receive).toBe(false);
+		expect(armed[0]!.is_stop).toBe(false);
+		expect(armed[0]!.handle_name).toBe("periodic_receive_1");
+		expect(armed[0]!.replaced_handle).toBe("");
+		expect(armed[0]!.ms).toBe("100");
+		expect(receiveLines(armed[0]!.fields)).toEqual(["data_in_1.interval_ms = 100;"]);
+		expect(armed[1]!.is_periodic_expect_send).toBe(true);
+		expect(armed[1]!.handle_name).toBe("periodic_expect_send_1");
+		expect(armed[1]!.topic_key).toBe("/device/measure/status");
+		expect(expectLines(armed[1]!.fields)).toEqual(["EXPECT_GE(data_out_1->temperature, 20);"]);
+
+		const source = render([
+			["periodic_receive", 100, "/device/config/status", { interval_ms: 100 }],
+			["periodic_expect_send", 100, "/device/measure/status", { temperature: [">=", 20] }],
+		]);
+		expect(source).toContain(
+			"auto periodic_receive_1 = wrapper.GetTimer().executeAtEx(std::chrono::milliseconds(100), [&] {\n    ConfigStatus data_in_1{};\n    data_in_1.interval_ms = 100;\n    core.OnReceiveDeviceConfigStatus(data_in_1);\n  });",
+		);
+		expect(source).toContain('wrapper.expect.erase("/device/measure/status");');
+		expect(source).toContain("EXPECT_NE(data_out_1, nullptr)");
+		expect(source).not.toContain("ASSERT_NE(data_out_1, nullptr)");
+	});
+
+	test("un nouvel armement du même topic remplace le précédent", () => {
+		const armed = steps([
+			["periodic_receive", 100, "/device/config/status", { interval_ms: 100 }],
+			["periodic_receive", 50, "/device/config/status", { interval_ms: 50 }],
+			["periodic_expect_send", 100, "/device/measure/status", { temperature: 20 }],
+			["periodic_expect_send", 200, "/device/measure/status", { temperature: 21 }],
+		]);
+		expect(armed[1]!.handle_name).toBe("periodic_receive_2");
+		expect(armed[1]!.replaced_handle).toBe("periodic_receive_1");
+		expect(armed[1]!.ms).toBe("50");
+		expect(armed[3]!.handle_name).toBe("periodic_expect_send_2");
+		expect(armed[3]!.replaced_handle).toBe("periodic_expect_send_1");
+
+		const source = render([
+			["periodic_receive", 100, "/device/config/status", { interval_ms: 100 }],
+			["periodic_receive", 50, "/device/config/status", { interval_ms: 50 }],
+		]);
+		expect(source).toContain("periodic_receive_1.reset();\n  auto periodic_receive_2 = wrapper.GetTimer().executeAtEx(std::chrono::milliseconds(50)");
+	});
+
+	test("stop libère le handle et un armement suivant n'est pas un remplacement", () => {
+		const armed = steps([
+			["periodic_receive", 100, "/device/config/status", { interval_ms: 100 }],
+			["periodic_expect_send", 100, "/device/config/status", { interval_ms: 100 }],
+			["periodic_receive", "stop", "/device/config/status", { interval_ms: 100 }],
+			["periodic_expect_send", "stop", "/device/config/status", { interval_ms: 100 }],
+			["periodic_receive", 100, "/device/config/status", { interval_ms: 100 }],
+		]);
+		expect(armed[2]!.is_stop).toBe(true);
+		expect(armed[2]!.is_periodic_receive).toBe(true);
+		expect(armed[2]!.handle_name).toBe("periodic_receive_1");
+		expect(armed[3]!.is_stop).toBe(true);
+		expect(armed[3]!.handle_name).toBe("periodic_expect_send_1");
+		expect(armed[4]!.replaced_handle).toBe("");
+		expect(armed[4]!.handle_name).toBe("periodic_receive_2");
+
+		const source = render([
+			["periodic_receive", 100, "/device/config/status", { interval_ms: 100 }],
+			["periodic_receive", "stop", "/device/config/status", { interval_ms: 100 }],
+		]);
+		expect(source).toContain("periodic_receive_1.reset();");
+		expect(source).not.toContain("periodic_receive_1.reset();\n  auto");
+	});
+
+	test("deux topics restent deux répétitions", () => {
+		const armed = steps([
+			["periodic_receive", 100, "/device/config/status", { interval_ms: 100 }],
+			["periodic_receive", 100, "/device/measure/status", { temperature: 20 }],
+		]);
+		expect(armed[0]!.replaced_handle).toBe("");
+		expect(armed[1]!.handle_name).toBe("periodic_receive_2");
+		expect(armed[1]!.replaced_handle).toBe("");
+	});
+
+	test("une période invalide ou un stop sans armement est refusé", () => {
+		expect(() => steps([["periodic_receive", 0, "/device/config/status", {}]])).toThrow("période entière strictement positive");
+		expect(() => steps([["periodic_receive", -5, "/device/config/status", {}]])).toThrow("période entière strictement positive");
+		expect(() => steps([["periodic_expect_send", 1.5, "/device/measure/status", {}]])).toThrow("période entière strictement positive");
+		expect(() => steps([["periodic_receive", "pause", "/device/config/status", {}]])).toThrow("période entière strictement positive");
+		expect(() => steps([["periodic_receive", "stop", "/device/config/status", {}]])).toThrow(
+			'aucune répétition periodic_receive active pour "/device/config/status"',
+		);
+		expect(() => steps([["periodic_expect_send", "stop", "/device/measure/status", {}]])).toThrow(
+			'aucune répétition periodic_expect_send active pour "/device/measure/status"',
+		);
+	});
+});
+
+const canCatalog = asTypeCatalog({
+	CanMessageStatus: {
+		topicList: ["/device/can_message/status"],
+		enumFieldMap: {},
+		isCan: true,
+	},
+});
+
+function canRender(body: any[]): string {
+	const view = toView(
+		asSuite({
+			name: "Suite",
+			use_virtual_time: true,
+			tests: [{ name: "Cas", steps: body }],
+		}),
+		canCatalog,
+		{ ALARM: 4 },
+	);
+	return mustache.render(tpl, view, undefined, { escape: (value) => value });
+}
+
+describe("absence répétée", () => {
+	test("periodic_expect_not_send arme une absence sans effacer le topic", () => {
+		const armed = steps([
+			["periodic_expect_send", 100, "/device/measure/status", { temperature: 20 }],
+			["periodic_expect_not_send", 100, "/device/measure/status"],
+		]);
+		expect(armed[1]!.is_periodic_expect_not_send).toBe(true);
+		expect(armed[1]!.is_expect_not_send).toBe(false);
+		expect(armed[1]!.is_stop).toBe(false);
+		expect(armed[1]!.handle_name).toBe("periodic_expect_not_send_1");
+		expect(armed[1]!.replaced_handle).toBe("");
+		expect(armed[1]!.ms).toBe("100");
+		expect(armed[1]!.topic_key).toBe("/device/measure/status");
+
+		const source = render([
+			["periodic_expect_not_send", 100, "/device/measure/status"],
+		]);
+		expect(source).toContain(
+			'auto periodic_expect_not_send_1 = wrapper.GetTimer().executeAtEx(std::chrono::milliseconds(100), [&] {\n    const MeasureStatus* data_out_1 = wrapper.expect.find_as<MeasureStatus>("/device/measure/status");\n    EXPECT_EQ(data_out_1, nullptr) << "un message \\"/device/measure/status\\" inattendu";\n  });',
+		);
+		expect(source).not.toContain("erase");
+	});
+
+	test("un nouvel armement du même topic remplace le précédent", () => {
+		const armed = steps([
+			["periodic_expect_not_send", 100, "/device/measure/status"],
+			["periodic_expect_not_send", 50, "/device/measure/status"],
+		]);
+		expect(armed[1]!.handle_name).toBe("periodic_expect_not_send_2");
+		expect(armed[1]!.replaced_handle).toBe("periodic_expect_not_send_1");
+		expect(armed[1]!.ms).toBe("50");
+
+		const source = render([
+			["periodic_expect_not_send", 100, "/device/measure/status"],
+			["periodic_expect_not_send", 50, "/device/measure/status"],
+		]);
+		expect(source).toContain(
+			"periodic_expect_not_send_1.reset();\n  auto periodic_expect_not_send_2 = wrapper.GetTimer().executeAtEx(std::chrono::milliseconds(50)",
+		);
+	});
+
+	test("stop libère le handle et laisse les autres répétitions en place", () => {
+		const armed = steps([
+			["periodic_receive", 100, "/device/measure/status", { temperature: 20 }],
+			["periodic_expect_not_send", 100, "/device/measure/status"],
+			["periodic_expect_not_send", "stop", "/device/measure/status"],
+			["periodic_expect_not_send", 100, "/device/measure/status"],
+			["periodic_receive", 50, "/device/measure/status", { temperature: 21 }],
+		]);
+		expect(armed[2]!.is_stop).toBe(true);
+		expect(armed[2]!.handle_name).toBe("periodic_expect_not_send_1");
+		expect(armed[3]!.replaced_handle).toBe("");
+		expect(armed[3]!.handle_name).toBe("periodic_expect_not_send_2");
+		expect(armed[4]!.replaced_handle).toBe("periodic_receive_1");
+
+		const source = render([
+			["periodic_expect_not_send", 100, "/device/measure/status"],
+			["periodic_expect_not_send", "stop", "/device/measure/status"],
+		]);
+		expect(source).toContain("periodic_expect_not_send_1.reset();");
+		expect(source).not.toContain("erase");
+	});
+
+	test("une période invalide, un stop sans armement ou un objet hors CAN est refusé", () => {
+		expect(() => steps([["periodic_expect_not_send", 0, "/device/measure/status"]])).toThrow("période entière strictement positive");
+		expect(() => steps([["periodic_expect_not_send", "pause", "/device/measure/status"]])).toThrow("période entière strictement positive");
+		expect(() => steps([["periodic_expect_not_send", "stop", "/device/measure/status"]])).toThrow(
+			'aucune répétition periodic_expect_not_send active pour "/device/measure/status"',
+		);
+		expect(() => steps([["periodic_expect_not_send", 100, "/device/measure/status", { temperature: 1 }]])).toThrow("attend un topic");
+	});
+
+	test("un topic CAN exige un id et n'efface pas la trame", () => {
+		const source = canRender([["periodic_expect_not_send", 100, "/device/can_message/status", { id: "ALARM" }]]);
+		expect(source).toContain('std::string("/device/can_message/status/") + std::to_string(4)');
+		expect(source).toContain('EXPECT_EQ(data_out_1, nullptr) << "un message \\"ALARM\\" inattendu"');
+		expect(source).not.toContain("erase");
+		expect(() => canRender([["periodic_expect_not_send", 100, "/device/can_message/status"]])).toThrow("attend un topic et un id");
+		expect(() => canRender([["periodic_expect_not_send", 100, "/device/can_message/status", {}]])).toThrow('"id" est requis');
 	});
 });

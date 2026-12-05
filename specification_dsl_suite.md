@@ -51,13 +51,16 @@ Chaque élément de `tests` est un objet comportant les champs suivants :
 
 ## 3. Liste des mots-clés
 
-| Mot-clé           | Syntaxe                            | Description                                                                                                               |
-| ----------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `receive`         | `["receive", topic, data]`         | Simule la réception de données par le système.                                                                            |
-| `expect_send`     | `["expect_send", topic, expected]` | Vérifie immédiatement les données déjà envoyées par le système pour le topic spécifié.                                    |
-| `expect_not_send` | `["expect_not_send", topic]`       | Vérifie immédiatement qu'aucune donnée du topic spécifié n'a été envoyée depuis le dernier `reset_expect`.                |
-| `sleep_ms`        | `["sleep_ms", milliseconds]`       | Fait avancer le temps du nombre de millisecondes spécifié.                                                                |
-| `reset_expect`    | `["reset_expect"]`                 | Définit un nouveau point de référence pour les vérifications négatives des envois. Ne réinitialise pas l'état du système. |
+| Mot-clé                | Syntaxe                                                            | Description                                                                                                               |
+| ---------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
+| `receive`              | `["receive", topic, data]`                                         | Simule la réception de données par le système.                                                                            |
+| `periodic_receive`     | `["periodic_receive", period_ms \| "stop", topic, data]`           | Arme ou arrête une réception répétée. Chaque période, quand le temps avance, rejoue `receive`.                            |
+| `expect_send`          | `["expect_send", topic, expected]`                                 | Vérifie immédiatement les données déjà envoyées par le système pour le topic spécifié.                                    |
+| `periodic_expect_send` | `["periodic_expect_send", period_ms \| "stop", topic, expected]`   | Arme ou arrête une vérification répétée. Chaque période, quand le temps avance, rejoue `expect_send`.                     |
+| `expect_not_send`           | `["expect_not_send", topic]`                                            | Vérifie immédiatement qu'aucune donnée du topic spécifié n'a été envoyée depuis le dernier `reset_expect`.                |
+| `periodic_expect_not_send` | `["periodic_expect_not_send", period_ms \| "stop", topic]`         | Arme ou arrête une vérification d'absence répétée. Chaque période, quand le temps avance, rejoue `expect_not_send`.       |
+| `sleep_ms`             | `["sleep_ms", milliseconds]`                                       | Fait avancer le temps du nombre de millisecondes spécifié.                                                                |
+| `reset_expect`         | `["reset_expect"]`                                                 | Définit un nouveau point de référence pour les vérifications négatives des envois. Ne réinitialise pas l'état du système. |
 
 ## 4. Données et simulation des échanges
 
@@ -81,7 +84,7 @@ Exemple :
 
 ### 4.2 `$comment`
 
-L'objet racine des données de `receive` et de `expect_send` peut contenir le champ `$comment`, une chaîne. Il documente cet objet. Il n'est pas un champ du message : la comparaison partielle l'ignore, et le test généré ne l'affecte pas. Le générateur l'écrit en commentaire `//` juste avant le bloc de l'étape.
+L'objet racine des données de `receive`, `expect_send`, `periodic_receive` et `periodic_expect_send` peut contenir le champ `$comment`, une chaîne. Il documente cet objet. Il n'est pas un champ du message : la comparaison partielle l'ignore, et le test généré ne l'affecte pas. Le générateur l'écrit en commentaire `//` juste avant le bloc de l'étape.
 
 `$comment` peut contenir des retours à la ligne. Chaque ligne devient un commentaire `//`.
 
@@ -114,6 +117,34 @@ Dans `expect_send`, la liste est comparée avec les opérateurs de la section 5.
 Un élément de liste peut être un scalaire, un objet ou une liste. Un objet peut contenir une liste. Cette imbrication peut se répéter. Dans `receive`, chaque liste reste une suite de valeurs exactes. Dans `expect_send`, une liste imbriquée est le tableau placé après `:` ou l'opérande de `=`.
 
 Le nom d'enum d'un champ est associé à son chemin. Un objet imbriqué se note avec des points : `probe.kind`. Dans une liste, l'index se note `*`. Chaque index, à chaque profondeur, se note ainsi : `limits.*.level`, `rows.*.*`, `groups.*.limits.*.level`. Cette clé couvre chaque case de ce niveau. Une clé qui nomme un index précis prime sur la clé étoilée.
+
+### 4.4 `periodic_receive`
+
+Syntaxe :
+
+```json
+["periodic_receive", period_ms, topic, data]
+```
+
+```json
+["periodic_receive", "stop", topic, data]
+```
+
+Arme ou arrête une répétition, puis se termine. L'étape ne reçoit rien et ne fait pas avancer le temps.
+
+`period_ms` est un entier de millisecondes, strictement positif. Les occurrences rejouent `receive` avec le même topic et les mêmes données, à chaque période, lorsque le temps avance.
+
+`"stop"` arrête la répétition de ce topic. Les données sont celles de l'armement. Sans `"stop"`, la répétition dure jusqu'à la fin du test. Un nouvel armement du même topic remplace la répétition précédente. `reset_expect` ne l'arrête pas. `periodic_expect_send` et `periodic_expect_not_send` sur le même topic restent d'autres répétitions.
+
+Exemple :
+
+```json
+["periodic_receive", 100, "sensor", { "temperature": 25 }]
+```
+
+```json
+["periodic_receive", "stop", "sensor", { "temperature": 25 }]
+```
 
 ## 5. Vérifications
 
@@ -262,6 +293,62 @@ Exemple :
 [["reset_expect"], ["sleep_ms", 100], ["expect_not_send", "error"]]
 ```
 
+### 5.5 `periodic_expect_send`
+
+Syntaxe :
+
+```json
+["periodic_expect_send", period_ms, topic, expected]
+```
+
+```json
+["periodic_expect_send", "stop", topic, expected]
+```
+
+Arme ou arrête une répétition, puis se termine. L'étape ne vérifie rien et ne fait pas avancer le temps.
+
+`period_ms` est un entier de millisecondes, strictement positif. Les occurrences rejouent `expect_send` avec le même topic et les mêmes attentes, à chaque période, lorsque le temps avance. Un envoi ne compte que pour une occurrence.
+
+`"stop"` arrête la répétition de ce topic. Les données sont celles de l'armement. Sans `"stop"`, la répétition dure jusqu'à la fin du test. Un nouvel armement du même topic remplace la répétition précédente. `reset_expect` ne l'arrête pas. `periodic_receive` et `periodic_expect_not_send` sur le même topic restent d'autres répétitions.
+
+Exemple :
+
+```json
+["periodic_expect_send", 100, "state", { "status": "RUNNING" }]
+```
+
+```json
+["periodic_expect_send", "stop", "state", { "status": "RUNNING" }]
+```
+
+### 5.6 `periodic_expect_not_send`
+
+Syntaxe :
+
+```json
+["periodic_expect_not_send", period_ms, topic]
+```
+
+```json
+["periodic_expect_not_send", "stop", topic]
+```
+
+Arme ou arrête une répétition, puis se termine. L'étape ne vérifie rien et ne fait pas avancer le temps.
+
+`period_ms` est un entier de millisecondes, strictement positif. Les occurrences rejouent `expect_not_send` pour ce topic, à chaque période, lorsque le temps avance. Le message enregistré reste en place : un envoi qui fait échouer une occurrence le fera encore à la suivante.
+
+`"stop"` arrête la répétition de ce topic. Sans `"stop"`, la répétition dure jusqu'à la fin du test. Un nouvel armement du même topic remplace la répétition précédente. `reset_expect` ne l'arrête pas. `periodic_receive` et `periodic_expect_send` sur le même topic restent d'autres répétitions.
+
+Exemple :
+
+```json
+["periodic_expect_not_send", 100, "error"]
+```
+
+```json
+["periodic_expect_not_send", "stop", "error"]
+```
+
 ## 6. Temps
 
 Le champ `use_virtual_time` de la suite s'applique à tous ses tests.
@@ -306,6 +393,7 @@ Définit un nouveau point de référence pour `expect_not_send`. Cette opératio
 - Ne réinitialise pas l'état du système.
 - Efface les envois enregistrés.
 - Ne fait pas avancer le temps et ne le remet pas à zéro.
+- N'arrête pas une répétition de `periodic_receive`, de `periodic_expect_send` ou de `periodic_expect_not_send`.
 
 Exemple :
 
@@ -336,7 +424,10 @@ Les étapes d'un test s'exécutent selon les règles suivantes :
 5. `sleep_ms` fait avancer le temps et traite les événements de manière déterministe.
 6. `expect_send` vérifie immédiatement qu'un message correspondant a déjà été envoyé.
 7. `expect_not_send` vérifie immédiatement l'absence de message du topic depuis le dernier `reset_expect`.
-8. En cas d'échec, le test indique le test et l'étape en échec, les données attendues et réelles lorsqu'elles sont disponibles, ainsi que la raison de l'échec.
+8. `periodic_receive` arme ou arrête une réception répétée. Chaque occurrence simule une réception.
+9. `periodic_expect_send` arme ou arrête une vérification répétée. Chaque occurrence vérifie un envoi, et cet envoi ne compte qu'une fois.
+10. `periodic_expect_not_send` arme ou arrête une vérification d'absence répétée. Chaque occurrence vérifie qu'aucun message n'a été envoyé, et le message enregistré reste en place.
+11. En cas d'échec, le test indique le test et l'étape en échec, les données attendues et réelles lorsqu'elles sont disponibles, ainsi que la raison de l'échec.
 
 ## 9. Exemple complet
 
@@ -372,7 +463,9 @@ Une suite est invalide lorsque :
 - un opérateur de comparaison est invalide ;
 - un type de valeur est incompatible ;
 - `$comment` n'est pas une chaîne ;
-- une liste imbriquée utilise `!=`, `contains` ou `not_contains`.
+- une liste imbriquée utilise `!=`, `contains` ou `not_contains` ;
+- la période d'un `periodic_receive`, d'un `periodic_expect_send` ou d'un `periodic_expect_not_send` n'est ni un entier strictement positif ni `"stop"` ;
+- `"stop"` ne correspond à aucune répétition active de ce mot-clé pour ce topic.
 
 ## 11. Cas particuliers
 
@@ -394,7 +487,7 @@ Un nombre est un entier positif ou nul, au plus 2^53 - 1, et strictement inféri
 
 Le champ `$comment` reste admis. Il documente l'objet et n'est pas un champ du message.
 
-`receive` et `expect_send` gardent leur syntaxe. L'objet CAN est l'argument de données.
+`receive`, `expect_send`, `periodic_receive` et `periodic_expect_send` gardent leur syntaxe. L'objet CAN est l'argument de données.
 
 Sans `data`, `start_bit`, `resolution` et `offset` sont interdits. `receive` n'écrit pas de valeur. `expect_send` ne vérifie pas de valeur. Seul `id` est lu.
 
@@ -424,10 +517,18 @@ Avec `data`, la valeur est cet entier multiplié par `resolution`, plus `offset`
 ["receive", "can_cmd", { "id": "ENGINE" }]
 ```
 
-Pour un message CAN, `expect_not_send` prend un objet en paramètre supplémentaire. La forme générale reste `["expect_not_send", topic]`.
+Pour un message CAN, `expect_not_send` et `periodic_expect_not_send` prennent un objet en paramètre supplémentaire. Les formes générales restent `["expect_not_send", topic]` et `["periodic_expect_not_send", period_ms | "stop", topic]`.
 
 ```json
 ["expect_not_send", "can_state", { "id": "ALARM" }]
 ```
 
-Cet objet ne contient que `id`. La vérification porte sur la trame nommée, et non sur l'ensemble du topic. Elle reste immédiate et s'appuie sur le dernier `reset_expect`.
+```json
+["periodic_expect_not_send", 100, "can_state", { "id": "ALARM" }]
+```
+
+```json
+["periodic_expect_not_send", "stop", "can_state", { "id": "ALARM" }]
+```
+
+Cet objet ne contient que `id`. La vérification porte sur la trame nommée, et non sur l'ensemble du topic. Elle s'appuie sur le dernier `reset_expect`. `expect_not_send` reste immédiat. `periodic_expect_not_send` rejoue cette absence à chaque période, et `"stop"` reprend le même objet. Le message enregistré n'est pas retiré.

@@ -10,9 +10,17 @@ type Step =
 	| ["reset_expect"]
 	| ["sleep_ms", number]
 	| ["receive", string, any]
+	| ["periodic_receive", number, string, any]
+	| ["periodic_receive", "stop", string, any]
 	| ["expect_send", string, any]
+	| ["periodic_expect_send", number, string, any]
+	| ["periodic_expect_send", "stop", string, any]
 	| ["expect_not_send", string]
-	| ["expect_not_send", string, any];
+	| ["expect_not_send", string, any]
+	| ["periodic_expect_not_send", number, string]
+	| ["periodic_expect_not_send", "stop", string]
+	| ["periodic_expect_not_send", number, string, any]
+	| ["periodic_expect_not_send", "stop", string, any];
 
 type JsonTest = {
 	name: string;
@@ -69,10 +77,16 @@ type StepView = {
 	is_reset: boolean;
 	is_sleep: boolean;
 	is_receive: boolean;
+	is_periodic_receive: boolean;
 	is_expect_send: boolean;
+	is_periodic_expect_send: boolean;
 	is_expect_not_send: boolean;
+	is_periodic_expect_not_send: boolean;
+	is_stop: boolean;
 	is_can: boolean;
 	ms: string;
+	handle_name: string;
+	replaced_handle: string;
 	type_name: string;
 	topic_pascal: string;
 	var_name: string;
@@ -81,6 +95,22 @@ type StepView = {
 	fields: FieldView[];
 	vectors: VectorView[];
 	can: CanView;
+};
+
+type StepCounters = {
+	dataIn: number;
+	dataOut: number;
+	periodicReceive: number;
+	periodicExpect: number;
+	periodicAbsent: number;
+};
+
+type PeriodicKind = "receive" | "expect" | "absent";
+
+type PeriodicArms = {
+	receive: Map<string, string>;
+	expect: Map<string, string>;
+	absent: Map<string, string>;
 };
 
 type View = {
@@ -513,7 +543,35 @@ function asStep(value: any, where: string): Step {
 		if (value.length !== 3 || typeof value[1] !== "string") fail(`${where}: expect_send attend un topic et une attente`);
 		return ["expect_send", value[1], value[2]];
 	}
+	if (op === "periodic_receive" || op === "periodic_expect_send") {
+		if (value.length !== 4 || typeof value[2] !== "string") fail(`${where}: ${op} attend une période, un topic et des données`);
+		const period = asPeriod(value[1], where, op);
+		if (period === "stop") return [op, "stop", value[2], value[3]];
+		return [op, period, value[2], value[3]];
+	}
+	if (op === "periodic_expect_not_send") {
+		if ((value.length !== 3 && value.length !== 4) || typeof value[2] !== "string") {
+			fail(`${where}: periodic_expect_not_send attend une période et un topic`);
+		}
+		const period = asPeriod(value[1], where, op);
+		if (value.length === 3) {
+			if (period === "stop") return [op, "stop", value[2]];
+			return [op, period, value[2]];
+		}
+		if (period === "stop") return [op, "stop", value[2], value[3]];
+		return [op, period, value[2], value[3]];
+	}
 	fail(`${where}: mot-clé inconnu "${op}"`);
+}
+
+// Reads the period of a periodic step.
+// "stop" is the only accepted string. Any other value must be a positive integer.
+function asPeriod(value: any, where: string, keyword: string): number | "stop" {
+	if (value === "stop") return "stop";
+	if (typeof value !== "number" || !Number.isInteger(value) || value <= 0) {
+		fail(`${where}: ${keyword} attend une période entière strictement positive ou "stop"`);
+	}
+	return value;
 }
 
 // Validates one entry of tests.
@@ -909,10 +967,16 @@ function emptyStep(blankBeforeStep: boolean): StepView {
 		is_reset: false,
 		is_sleep: false,
 		is_receive: false,
+		is_periodic_receive: false,
 		is_expect_send: false,
+		is_periodic_expect_send: false,
 		is_expect_not_send: false,
+		is_periodic_expect_not_send: false,
+		is_stop: false,
 		is_can: false,
 		ms: "",
+		handle_name: "",
+		replaced_handle: "",
 		type_name: "",
 		topic_pascal: "",
 		var_name: "",
@@ -934,13 +998,118 @@ function blankBefore(steps: Step[], index: number): boolean {
 	return true;
 }
 
+// Fills the receive payload of a step view.
+// A CAN topic calls fromCan. Any other topic walks fields as exact values.
+function applyReceive(view: StepView, topic: string, data: any, counters: StepCounters, catalog: TypeCatalog, ids: IdMap, where: string): void {
+	const info = typeForTopic(catalog, topic, where);
+	view.type_name = info.typeName;
+	view.topic_pascal = toCppName(topic, where);
+	view.var_name = `data_in_${++counters.dataIn}`;
+	if (info.isCan) {
+		const built = canReceive(data, ids, where);
+		view.is_can = true;
+		view.can = built.can;
+		view.comment_lines = built.comments;
+		return;
+	}
+	view.comment_lines = commentLines(data, where);
+	view.fields = collectFields(data, info.enumFieldMap, where, true).fields;
+}
+
+// Fills the expect_send payload of a step view.
+// A CAN topic builds the id key. Any other topic walks fields and lists.
+function applyExpect(view: StepView, topic: string, data: any, counters: StepCounters, catalog: TypeCatalog, ids: IdMap, where: string): void {
+	const info = typeForTopic(catalog, topic, where);
+	view.type_name = info.typeName;
+	view.var_name = `data_out_${++counters.dataOut}`;
+	if (info.isCan) {
+		const built = canExpect(topic, data, ids, where);
+		view.is_can = true;
+		view.can = built.can;
+		view.comment_lines = built.comments;
+		view.fields = built.fields;
+		return;
+	}
+	view.topic_key = topic;
+	view.comment_lines = commentLines(data, where);
+	const collected = collectFields(data, info.enumFieldMap, where, false);
+	view.fields = collected.fields;
+	view.vectors = collected.vectors;
+}
+
+// Fills the expect_not_send payload of a step view.
+// A CAN topic requires the id object. Any other topic rejects that object.
+function applyAbsent(
+	view: StepView,
+	topic: string,
+	payload: any,
+	hasPayload: boolean,
+	counters: StepCounters,
+	catalog: TypeCatalog,
+	ids: IdMap,
+	where: string,
+	keyword: string,
+): void {
+	const info = typeForTopic(catalog, topic, where);
+	view.type_name = info.typeName;
+	view.var_name = `data_out_${++counters.dataOut}`;
+	if (info.isCan) {
+		if (!hasPayload) fail(`${where}: ${keyword} attend un topic et un id`);
+		const built = canAbsent(topic, payload, ids, where);
+		view.is_can = true;
+		view.can = built.can;
+		view.comment_lines = built.comments;
+		return;
+	}
+	if (hasPayload) fail(`${where}: ${keyword} attend un topic`);
+	view.topic_key = topic;
+}
+
+const PERIODIC_KEYWORD: Record<PeriodicKind, string> = {
+	receive: "periodic_receive",
+	expect: "periodic_expect_send",
+	absent: "periodic_expect_not_send",
+};
+
+// Arms or stops the periodic handle of one keyword and topic.
+// A new arming replaces the previous handle. Stop without an active arming fails.
+function armPeriodic(
+	view: StepView,
+	kind: PeriodicKind,
+	period: number | "stop",
+	topic: string,
+	counters: StepCounters,
+	arms: PeriodicArms,
+	where: string,
+): void {
+	const map = arms[kind];
+	const keyword = PERIODIC_KEYWORD[kind];
+	if (period === "stop") {
+		const handle = map.get(topic);
+		if (handle === undefined) fail(`${where}: aucune répétition ${keyword} active pour "${topic}"`);
+		view.is_stop = true;
+		view.handle_name = handle;
+		map.delete(topic);
+		return;
+	}
+	const previous = map.get(topic);
+	if (previous !== undefined) view.replaced_handle = previous;
+	const next =
+		kind === "receive" ? ++counters.periodicReceive : kind === "expect" ? ++counters.periodicExpect : ++counters.periodicAbsent;
+	const handle = `${keyword}_${next}`;
+	map.set(topic, handle);
+	view.handle_name = handle;
+	view.ms = String(period);
+}
+
 // Turns a step into its Mustache view.
 // Numbers data_in_N and data_out_N. A CAN topic may call fromCan; any other topic walks fields.
 function toStepView(
 	step: Step,
 	index: number,
 	steps: Step[],
-	counters: { dataIn: number; dataOut: number },
+	counters: StepCounters,
+	arms: PeriodicArms,
 	catalog: TypeCatalog,
 	ids: IdMap,
 	testName: string,
@@ -955,74 +1124,48 @@ function toStepView(
 			view.is_sleep = true;
 			view.ms = String(step[1]);
 			return view;
-		case "receive": {
-			const info = typeForTopic(catalog, step[1], where);
+		case "receive":
 			view.is_receive = true;
-			view.type_name = info.typeName;
-			view.topic_pascal = toCppName(step[1], where);
-			view.var_name = `data_in_${++counters.dataIn}`;
-			if (info.isCan) {
-				const built = canReceive(step[2], ids, where);
-				view.is_can = true;
-				view.can = built.can;
-				view.comment_lines = built.comments;
-				return view;
-			}
-			view.comment_lines = commentLines(step[2], where);
-			view.fields = collectFields(step[2], info.enumFieldMap, where, true).fields;
+			applyReceive(view, step[1], step[2], counters, catalog, ids, where);
 			return view;
-		}
-		case "expect_send": {
-			const info = typeForTopic(catalog, step[1], where);
+		case "periodic_receive":
+			view.is_periodic_receive = true;
+			armPeriodic(view, "receive", step[1], step[2], counters, arms, where);
+			applyReceive(view, step[2], step[3], counters, catalog, ids, where);
+			return view;
+		case "expect_send":
 			view.is_expect_send = true;
-			view.type_name = info.typeName;
-			view.var_name = `data_out_${++counters.dataOut}`;
-			if (info.isCan) {
-				const built = canExpect(step[1], step[2], ids, where);
-				view.is_can = true;
-				view.can = built.can;
-				view.comment_lines = built.comments;
-				view.fields = built.fields;
-				return view;
-			}
-			view.topic_key = step[1];
-			view.comment_lines = commentLines(step[2], where);
-			const collected = collectFields(step[2], info.enumFieldMap, where, false);
-			view.fields = collected.fields;
-			view.vectors = collected.vectors;
+			applyExpect(view, step[1], step[2], counters, catalog, ids, where);
 			return view;
-		}
-		case "expect_not_send": {
-			const info = typeForTopic(catalog, step[1], where);
+		case "periodic_expect_send":
+			view.is_periodic_expect_send = true;
+			armPeriodic(view, "expect", step[1], step[2], counters, arms, where);
+			applyExpect(view, step[2], step[3], counters, catalog, ids, where);
+			return view;
+		case "expect_not_send":
 			view.is_expect_not_send = true;
-			view.type_name = info.typeName;
-			view.var_name = `data_out_${++counters.dataOut}`;
-			if (info.isCan) {
-				if (step.length !== 3) fail(`${where}: expect_not_send attend un topic et un id`);
-				const built = canAbsent(step[1], step[2], ids, where);
-				view.is_can = true;
-				view.can = built.can;
-				view.comment_lines = built.comments;
-				return view;
-			}
-			if (step.length !== 2) fail(`${where}: expect_not_send attend un topic`);
-			view.topic_key = step[1];
+			applyAbsent(view, step[1], step[2], step.length === 3, counters, catalog, ids, where, "expect_not_send");
 			return view;
-		}
+		case "periodic_expect_not_send":
+			view.is_periodic_expect_not_send = true;
+			armPeriodic(view, "absent", step[1], step[2], counters, arms, where);
+			applyAbsent(view, step[2], step[3], step.length === 4, counters, catalog, ids, where, "periodic_expect_not_send");
+			return view;
 	}
 }
 
 // Assembles the view for the C++ file.
-// Resets the variable counters at the start of each test.
+// Resets the variable counters and the periodic handles at the start of each test.
 export function toView(suite: JsonTestSuite, catalog: TypeCatalog, ids: IdMap): View {
 	return {
 		suite_class: toCppName(suite.name, "nom de suite"),
 		use_virtual_time: suite.use_virtual_time,
 		tests: suite.tests.map((test) => {
-			const counters = { dataIn: 0, dataOut: 0 };
+			const counters: StepCounters = { dataIn: 0, dataOut: 0, periodicReceive: 0, periodicExpect: 0, periodicAbsent: 0 };
+			const arms: PeriodicArms = { receive: new Map(), expect: new Map(), absent: new Map() };
 			return {
 				method: toCppName(test.name, `test "${test.name}"`),
-				steps: test.steps.map((step, index) => toStepView(step, index, test.steps, counters, catalog, ids, test.name)),
+				steps: test.steps.map((step, index) => toStepView(step, index, test.steps, counters, arms, catalog, ids, test.name)),
 			};
 		}),
 	};

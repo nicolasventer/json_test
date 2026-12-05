@@ -57,6 +57,38 @@ TEST_F({{suite_class}}, {{method}}) {
   core.OnReceive{{topic_pascal}}({{var_name}});
 {{/is_can}}
 {{/is_receive}}
+{{#is_periodic_receive}}
+{{#replaced_handle}}
+  {{replaced_handle}}.reset();
+{{/replaced_handle}}
+{{^is_stop}}
+  auto {{handle_name}} = wrapper.GetTimer().executeAtEx(std::chrono::milliseconds({{ms}}), [&] {
+{{#is_can}}
+    {{type_name}} {{var_name}}{};
+    {{var_name}}.id_code = {{can.id_code}};
+{{#can.data}}
+    {{var_name}}.data = {{can.data}};
+{{/can.data}}
+    core.OnReceive{{topic_pascal}}({{var_name}});
+{{/is_can}}
+{{^is_can}}
+    {{type_name}} {{var_name}}{};
+{{#fields}}
+{{#is_resize}}
+    {{var_name}}.{{path}}.resize({{value}});
+{{/is_resize}}
+{{^is_resize}}
+    {{var_name}}.{{path}} = {{value}};
+{{/is_resize}}
+{{/fields}}
+    core.OnReceive{{topic_pascal}}({{var_name}});
+{{/is_can}}
+  });
+{{/is_stop}}
+{{#is_stop}}
+  {{handle_name}}.reset();
+{{/is_stop}}
+{{/is_periodic_receive}}
 {{#is_sleep}}
   wrapper.GetTimer().sleep(std::chrono::milliseconds({{ms}}));
 {{/is_sleep}}
@@ -87,6 +119,66 @@ TEST_F({{suite_class}}, {{method}}) {
     [](const auto& item) { return {{expr}}; }{{/elements}});
 {{/vectors}}
 {{/is_expect_send}}
+{{#is_periodic_expect_send}}
+{{#replaced_handle}}
+  {{replaced_handle}}.reset();
+{{/replaced_handle}}
+{{^is_stop}}
+  auto {{handle_name}} = wrapper.GetTimer().executeAtEx(std::chrono::milliseconds({{ms}}), [&] {
+{{#is_can}}
+    const {{type_name}}* {{var_name}} = wrapper.expect.find_as<{{type_name}}>(std::string({{can.topic_with_slash}}) + std::to_string({{can.id_code_number}}));
+    EXPECT_NE({{var_name}}, nullptr) << "aucun message \"{{can.id_text}}\" envoyé";
+    if ({{var_name}} != nullptr) {
+{{#fields}}
+{{#epsilon}}
+{{#integer_near}}
+      EXPECT_LE(ABS_DIFF({{var_name}}->{{path}}, {{value}}), {{epsilon}});
+{{/integer_near}}
+{{^integer_near}}
+      EXPECT_NEAR({{var_name}}->{{path}}, {{value}}, {{epsilon}});
+{{/integer_near}}
+{{/epsilon}}
+{{^epsilon}}
+      EXPECT_{{operator}}({{var_name}}->{{path}}, {{value}});
+{{/epsilon}}
+{{/fields}}
+{{#vectors}}
+      EXPECT_{{check}}({{var_name}}->{{path}}{{#elements}},
+        [](const auto& item) { return {{expr}}; }{{/elements}});
+{{/vectors}}
+      wrapper.expect.erase(std::string({{can.topic_with_slash}}) + std::to_string({{can.id_code_number}}));
+    }
+{{/is_can}}
+{{^is_can}}
+    const {{type_name}}* {{var_name}} = wrapper.expect.find_as<{{type_name}}>("{{topic_key}}");
+    EXPECT_NE({{var_name}}, nullptr) << "aucun message \"{{topic_key}}\" envoyé";
+    if ({{var_name}} != nullptr) {
+{{#fields}}
+{{#epsilon}}
+{{#integer_near}}
+      EXPECT_LE(ABS_DIFF({{var_name}}->{{path}}, {{value}}), {{epsilon}});
+{{/integer_near}}
+{{^integer_near}}
+      EXPECT_NEAR({{var_name}}->{{path}}, {{value}}, {{epsilon}});
+{{/integer_near}}
+{{/epsilon}}
+{{^epsilon}}
+      EXPECT_{{operator}}({{var_name}}->{{path}}, {{value}});
+{{/epsilon}}
+{{/fields}}
+{{#vectors}}
+      EXPECT_{{check}}({{var_name}}->{{path}}{{#elements}},
+        [](const auto& item) { return {{expr}}; }{{/elements}});
+{{/vectors}}
+      wrapper.expect.erase("{{topic_key}}");
+    }
+{{/is_can}}
+  });
+{{/is_stop}}
+{{#is_stop}}
+  {{handle_name}}.reset();
+{{/is_stop}}
+{{/is_periodic_expect_send}}
 {{#is_expect_not_send}}
 {{#is_can}}
   const {{type_name}}* {{var_name}} = wrapper.expect.find_as<{{type_name}}>(std::string({{can.topic_with_slash}}) + std::to_string({{can.id_code_number}}));
@@ -97,6 +189,26 @@ TEST_F({{suite_class}}, {{method}}) {
   EXPECT_EQ({{var_name}}, nullptr) << "un message \"{{topic_key}}\" inattendu";
 {{/is_can}}
 {{/is_expect_not_send}}
+{{#is_periodic_expect_not_send}}
+{{#replaced_handle}}
+  {{replaced_handle}}.reset();
+{{/replaced_handle}}
+{{^is_stop}}
+  auto {{handle_name}} = wrapper.GetTimer().executeAtEx(std::chrono::milliseconds({{ms}}), [&] {
+{{#is_can}}
+    const {{type_name}}* {{var_name}} = wrapper.expect.find_as<{{type_name}}>(std::string({{can.topic_with_slash}}) + std::to_string({{can.id_code_number}}));
+    EXPECT_EQ({{var_name}}, nullptr) << "un message \"{{can.id_text}}\" inattendu";
+{{/is_can}}
+{{^is_can}}
+    const {{type_name}}* {{var_name}} = wrapper.expect.find_as<{{type_name}}>("{{topic_key}}");
+    EXPECT_EQ({{var_name}}, nullptr) << "un message \"{{topic_key}}\" inattendu";
+{{/is_can}}
+  });
+{{/is_stop}}
+{{#is_stop}}
+  {{handle_name}}.reset();
+{{/is_stop}}
+{{/is_periodic_expect_not_send}}
 {{/steps}}
 }
 

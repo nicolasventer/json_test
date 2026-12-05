@@ -111,7 +111,12 @@ TEST_F({{suite_class}}, {{method}}) {
 {{/integer_near}}
 {{/epsilon}}
 {{^epsilon}}
+{{#is_size}}
+  ASSERT_EQ({{var_name}}->{{path}}, {{value}});
+{{/is_size}}
+{{^is_size}}
   EXPECT_{{operator}}({{var_name}}->{{path}}, {{value}});
+{{/is_size}}
 {{/epsilon}}
 {{/fields}}
 {{#vectors}}
@@ -139,7 +144,12 @@ TEST_F({{suite_class}}, {{method}}) {
 {{/integer_near}}
 {{/epsilon}}
 {{^epsilon}}
+{{#is_size}}
+      ASSERT_EQ({{var_name}}->{{path}}, {{value}});
+{{/is_size}}
+{{^is_size}}
       EXPECT_{{operator}}({{var_name}}->{{path}}, {{value}});
+{{/is_size}}
 {{/epsilon}}
 {{/fields}}
 {{#vectors}}
@@ -163,7 +173,12 @@ TEST_F({{suite_class}}, {{method}}) {
 {{/integer_near}}
 {{/epsilon}}
 {{^epsilon}}
+{{#is_size}}
+      ASSERT_EQ({{var_name}}->{{path}}, {{value}});
+{{/is_size}}
+{{^is_size}}
       EXPECT_{{operator}}({{var_name}}->{{path}}, {{value}});
+{{/is_size}}
 {{/epsilon}}
 {{/fields}}
 {{#vectors}}

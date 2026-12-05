@@ -38,6 +38,7 @@ function expectLines(fields: FieldView[]): string[] {
 			if (field.integer_near) return `EXPECT_LE(ABS_DIFF(data_out_1->${field.path}, ${field.value}), ${field.epsilon});`;
 			return `EXPECT_NEAR(data_out_1->${field.path}, ${field.value}, ${field.epsilon});`;
 		}
+		if (field.is_size) return `ASSERT_EQ(data_out_1->${field.path}, ${field.value});`;
 		return `EXPECT_${field.operator}(data_out_1->${field.path}, ${field.value});`;
 	});
 }
@@ -82,8 +83,8 @@ describe("listes imbriquées", () => {
 			],
 		])[0]!;
 		expect(expectLines(step.fields)).toEqual([
-			"EXPECT_EQ(data_out_1->groups.size(), 1);",
-			"EXPECT_EQ(data_out_1->groups[0].limits.size(), 1);",
+			"ASSERT_EQ(data_out_1->groups.size(), 1);",
+			"ASSERT_EQ(data_out_1->groups[0].limits.size(), 1);",
 			"EXPECT_EQ(data_out_1->groups[0].limits[0].level, EAlarmLevel::WARN);",
 			"EXPECT_GE(data_out_1->groups[0].limits[0].value, 30);",
 		]);
@@ -104,11 +105,11 @@ describe("listes imbriquées", () => {
 	test("le tableau nu est la même égalité ordonnée", () => {
 		const step = steps([["expect_send", "/device/measure/status", { matrix: [[1, 2], [3]] }]])[0]!;
 		expect(expectLines(step.fields)).toEqual([
-			"EXPECT_EQ(data_out_1->matrix.size(), 2);",
-			"EXPECT_EQ(data_out_1->matrix[0].size(), 2);",
+			"ASSERT_EQ(data_out_1->matrix.size(), 2);",
+			"ASSERT_EQ(data_out_1->matrix[0].size(), 2);",
 			"EXPECT_EQ(data_out_1->matrix[0][0], 1);",
 			"EXPECT_EQ(data_out_1->matrix[0][1], 2);",
-			"EXPECT_EQ(data_out_1->matrix[1].size(), 1);",
+			"ASSERT_EQ(data_out_1->matrix[1].size(), 1);",
 			"EXPECT_EQ(data_out_1->matrix[1][0], 3);",
 		]);
 	});

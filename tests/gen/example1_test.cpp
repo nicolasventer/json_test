@@ -186,7 +186,7 @@ TEST_F(SuiteDispositif, SondesEtSeuils) {
   // Même longueur et même ordre
   const MeasureStatus* data_out_3 = wrapper.expect.find_as<MeasureStatus>("/device/measure/status");
   ASSERT_NE(data_out_3, nullptr) << "aucun message \"/device/measure/status\" envoyé";
-  EXPECT_EQ(data_out_3->samples.size(), 2);
+  ASSERT_EQ(data_out_3->samples.size(), 2);
   EXPECT_EQ(data_out_3->samples[0].level, EAlarmLevel::WARN);
   EXPECT_DOUBLE_EQ(data_out_3->samples[0].value, 30.5);
   EXPECT_EQ(data_out_3->samples[1].level, EAlarmLevel::FAULT);

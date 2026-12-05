@@ -51,6 +51,7 @@ export type FieldView = {
 	epsilon: string;
 	integer_near: boolean;
 	is_resize: boolean;
+	is_size: boolean;
 };
 
 type ListKind = "contains" | "not_contains" | "eq" | "ne";
@@ -244,7 +245,7 @@ function eqOperator(value: any): Operator {
 
 // Reads a scalar leaf or a comparison operator.
 // The enum type comes from the logical path. ~= keeps its threshold.
-function readLeaf(fieldPath: string, value: any, enumFieldMap: Record<string, string>, where: string): Omit<FieldView, "path" | "is_resize"> {
+function readLeaf(fieldPath: string, value: any, enumFieldMap: Record<string, string>, where: string): Omit<FieldView, "path" | "is_resize" | "is_size"> {
 	const enumType = enumFor(fieldPath, enumFieldMap);
 	if (Array.isArray(value)) {
 		const op = value[0];
@@ -271,12 +272,12 @@ function readLeaf(fieldPath: string, value: any, enumFieldMap: Record<string, st
 // Builds a FieldView for a leaf or a comparator.
 // The stored path is the C++ member expression.
 function toField(fieldPath: string, value: any, enumFieldMap: Record<string, string>, where: string): FieldView {
-	return { path: cppMemberPath(fieldPath), ...readLeaf(fieldPath, value, enumFieldMap, where), is_resize: false };
+	return { path: cppMemberPath(fieldPath), ...readLeaf(fieldPath, value, enumFieldMap, where), is_resize: false, is_size: false };
 }
 
 // Writes one comparison as a boolean expression.
 // ~= becomes ABS_DIFF(path, value) <= threshold.
-function cppExpr(cppPath: string, leaf: Omit<FieldView, "path" | "is_resize">): string {
+function cppExpr(cppPath: string, leaf: Omit<FieldView, "path" | "is_resize" | "is_size">): string {
 	switch (leaf.operator) {
 		case "EQ":
 		case "DOUBLE_EQ":
@@ -365,7 +366,7 @@ function appendEqualityLeaf(fields: FieldView[], value: any, fieldPath: string, 
 	fields.push(toField(fieldPath, value, enumFieldMap, where));
 }
 
-// Appends an ordered list equality as one size check and one expect per leaf.
+// Appends an ordered list equality as one fatal size check and one expect per leaf.
 // An empty element object adds no leaf. An empty list checks the size alone.
 function appendListEquality(fields: FieldView[], fieldPath: string, elements: any[], enumFieldMap: Record<string, string>, where: string): void {
 	fields.push({
@@ -376,6 +377,7 @@ function appendListEquality(fields: FieldView[], fieldPath: string, elements: an
 		epsilon: "",
 		integer_near: false,
 		is_resize: false,
+		is_size: true,
 	});
 	elements.forEach((element, index) => {
 		appendEqualityLeaf(fields, element, `${fieldPath}.${index}`, enumFieldMap, `${where}[${index}]`);
@@ -450,6 +452,7 @@ function collectFields(value: any, enumFieldMap: Record<string, string>, where: 
 			epsilon: "",
 			integer_near: false,
 			is_resize: true,
+			is_size: false,
 		});
 		elements.forEach((element: any, index: number) => {
 			const elementPath = `${fieldPath}.${index}`;
@@ -854,6 +857,7 @@ function expectPayload(value: any, ids: IdMap, where: string): { id: string; cod
 			epsilon: idCmp.epsilon === undefined ? "" : epsilonLiteral(idCmp.epsilon, "u"),
 			integer_near: idCmp.epsilon !== undefined,
 			is_resize: false,
+			is_size: false,
 		},
 	];
 	if (!Object.hasOwn(value, "data")) {
@@ -872,6 +876,7 @@ function expectPayload(value: any, ids: IdMap, where: string): { id: string; cod
 			epsilon: dataCmp.epsilon === undefined ? "" : epsilonLiteral(dataCmp.epsilon, "ULL"),
 			integer_near: dataCmp.epsilon !== undefined,
 			is_resize: false,
+			is_size: false,
 		});
 	}
 	return {

@@ -51,52 +51,9 @@ target_include_directories(json_test
     ${CMAKE_CURRENT_SOURCE_DIR}/libs/jwrap
 )
 
-# MSVC does not implement #embed. clang-cl does, and it links against the
-# same CRT as the Visual Studio library build.
-if(MSVC AND NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-  find_program(JSON_TEST_CLANG_CL clang-cl REQUIRED
-    HINTS "C:/Program Files/LLVM/bin")
-
-  set(JSON_TEST_APP_OBJ "${CMAKE_CURRENT_BINARY_DIR}/${CMAKE_CFG_INTDIR}/json_test_app_main.obj")
-  set(JSON_TEST_APP_OBJ_DIR "${CMAKE_CURRENT_BINARY_DIR}/${CMAKE_CFG_INTDIR}")
-
-  add_custom_command(
-    OUTPUT "${JSON_TEST_APP_OBJ}"
-    COMMAND "${CMAKE_COMMAND}" -E make_directory "${JSON_TEST_APP_OBJ_DIR}"
-    COMMAND "${JSON_TEST_CLANG_CL}"
-      /nologo
-      /c
-      /std:c++20
-      /EHsc
-      /GR
-      /Z7
-      "$<$<CONFIG:Debug>:/MDd;/Od>"
-      "$<$<CONFIG:Release>:/MD;/O2>"
-      "$<$<CONFIG:RelWithDebInfo>:/MD;/O2>"
-      "$<$<CONFIG:MinSizeRel>:/MD;/O1>"
-      /clang:-Wno-c23-extensions
-      "$<LIST:TRANSFORM,$<TARGET_PROPERTY:json_test,INTERFACE_INCLUDE_DIRECTORIES>,PREPEND,/I>"
-      "/Fo${JSON_TEST_APP_OBJ}"
-      "${CMAKE_CURRENT_SOURCE_DIR}/src/console/main.cpp"
-    DEPENDS
-      "${CMAKE_CURRENT_SOURCE_DIR}/src/console/main.cpp"
-      "${CMAKE_CURRENT_SOURCE_DIR}/src/console_messages.json"
-    COMMAND_EXPAND_LISTS
-    VERBATIM
-    COMMENT "Compiling main.cpp with clang-cl"
-  )
-
-  add_executable(json_test_app "${JSON_TEST_APP_OBJ}")
-  set_source_files_properties("${JSON_TEST_APP_OBJ}" PROPERTIES
-    EXTERNAL_OBJECT TRUE
-    GENERATED TRUE
-  )
-  set_target_properties(json_test_app PROPERTIES LINKER_LANGUAGE CXX)
-else()
-  add_executable(json_test_app
-    src/console/main.cpp
-  )
-endif()
+add_executable(json_test_app
+  src/console/main.cpp
+)
 
 target_link_libraries(json_test_app
   PRIVATE

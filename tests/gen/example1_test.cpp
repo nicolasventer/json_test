@@ -14,7 +14,8 @@ namespace {
 
 class SuiteDispositif : public testing::Test {
  protected:
-  DeviceModuleCore core;
+  core::Config config = core::loadConfig();
+  DeviceModuleCore core{config};
   TestModuleWrapper wrapper{core, true};
 
   void SetUp() override { wrapper.Start(); }
@@ -198,6 +199,17 @@ TEST_F(SuiteDispositif, SondesEtSeuils) {
   EXPECT_LIST_NE(data_out_4->samples,
     [](const auto& item) { return item.level == EAlarmLevel::FAULT && item.value == 40; },
     [](const auto& item) { return item.level == EAlarmLevel::WARN && item.value == 30.5; });
+}
+
+TEST(DeviceModuleCore, SendsDefaultDebugMessage) {
+  const core::Config config = core::loadConfig();
+  DeviceModuleCore core{config};
+  TestModuleWrapper wrapper{core, true};
+
+  const DebugMessageStatus* sent = wrapper.expect.find_as<DebugMessageStatus>("/device/debug_message/status");
+  ASSERT_NE(sent, nullptr) << "aucun message \"/device/debug_message/status\" envoyé";
+  EXPECT_EQ(sent->value, config.debugMessage);
+  EXPECT_EQ(sent->value, core::Config{}.debugMessage);
 }
 
 }  // namespace

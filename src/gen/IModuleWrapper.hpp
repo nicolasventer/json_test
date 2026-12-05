@@ -24,6 +24,7 @@ public:
 	virtual void SendDeviceMeasureStatus(const MeasureStatus& message) = 0;
 	virtual void SendDeviceAlarmStatus(const AlarmStatus& message) = 0;
 	virtual void SendDeviceCanMessageStatus(const CanMessageStatus& message) = 0;
+	virtual void SendDebugMessageStatus(const DebugMessageStatus& message) = 0;
 };
 
 class IModuleCore

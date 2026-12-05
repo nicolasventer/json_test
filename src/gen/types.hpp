@@ -108,3 +108,10 @@ struct CanMessageStatus
 };
 
 JW_JSON_OBJECT(CanMessageStatus, id_code, data)
+
+struct DebugMessageStatus
+{
+	std::string value;
+};
+
+JW_JSON_OBJECT(DebugMessageStatus, value)

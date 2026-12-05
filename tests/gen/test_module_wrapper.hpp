@@ -6,7 +6,7 @@
 
 class TestModuleWrapper : public IModuleWrapper {
  public:
-  VariantMap<StatusStatus, MeasureStatus, AlarmStatus, CanMessageStatus> expect;
+  VariantMap<StatusStatus, MeasureStatus, AlarmStatus, CanMessageStatus, DebugMessageStatus> expect;
 
   TestModuleWrapper(IModuleCore& core, bool useVirtualTime);
 
@@ -18,6 +18,7 @@ class TestModuleWrapper : public IModuleWrapper {
   void SendDeviceMeasureStatus(const MeasureStatus& message) override;
   void SendDeviceAlarmStatus(const AlarmStatus& message) override;
   void SendDeviceCanMessageStatus(const CanMessageStatus& message) override;
+  void SendDebugMessageStatus(const DebugMessageStatus& message) override;
 
  private:
   Timer timer_;

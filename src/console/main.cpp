@@ -1,3 +1,4 @@
+#include "config.hpp"
 #include "console/console_main.hpp"
 #include "console/utils/console_input.hpp"
 #include "console_module.hpp"
@@ -10,9 +11,26 @@
 #include <exception>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <vector>
+
+namespace
+{
+
+std::string readFile(const std::string& path)
+{
+	std::ifstream in(path);
+	if (!in)
+	{
+		throw std::runtime_error("fichier refuse '" + path + "'");
+	}
+	return std::string(std::istreambuf_iterator<char>(in), {});
+}
+
+} // namespace
 
 // Loads the entries, then alternates display, keyboard reads, and timer sleep.
 int main(int argc, char** argv)
@@ -23,18 +41,17 @@ int main(int argc, char** argv)
 		return 1;
 	}
 
-	constexpr const char console_messages_content[] = {
-#embed "../console_messages.json" suffix(, )
-		0};
-
 	console::LineBuffer command_history;
 	command_history.limit = options->history;
 	console::LineBuffer messages;
 	messages.limit = options->messages;
 	std::ofstream message_file;
+	core::Config config;
 	std::vector<ConsoleEntry> console_messages;
 	try
 	{
+		setProjectWorkingDirectory();
+		const std::string console_messages_content = readFile(JSON_TEST_CONSOLE_MESSAGES_PATH);
 		const jw::Value console_messages_value = jw::parse(console_messages_content);
 		console_messages = jw::from_json<std::vector<ConsoleEntry>>(console_messages_value);
 		for (std::size_t i = 0; i < console_messages_value.size(); ++i)
@@ -42,6 +59,7 @@ int main(int argc, char** argv)
 			const jw::Value message_value = console_messages_value[i];
 			updateConsoleEntry(console_messages[i], message_value, messages);
 		}
+		config = core::loadConfig();
 	}
 	catch (const std::exception& error)
 	{
@@ -60,7 +78,7 @@ int main(int argc, char** argv)
 		messages.sink = &message_file;
 	}
 
-	DeviceModuleCore core;
+	DeviceModuleCore core{config};
 	ConsoleModule module{core, messages};
 	module.Start();
 

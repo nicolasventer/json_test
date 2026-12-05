@@ -44,3 +44,7 @@ void ConsoleModule::SendDeviceAlarmStatus(const AlarmStatus& message) {
 void ConsoleModule::SendDeviceCanMessageStatus(const CanMessageStatus& message) {
   writeSent(messages_, kTopicCanMessageStatus, message);
 }
+
+void ConsoleModule::SendDebugMessageStatus(const DebugMessageStatus& message) {
+  writeSent(messages_, kTopicDebugMessageStatus, message);
+}

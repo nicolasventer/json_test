@@ -16,6 +16,7 @@ class ConsoleModule : public IModuleWrapper {
   void SendDeviceMeasureStatus(const MeasureStatus& message) override;
   void SendDeviceAlarmStatus(const AlarmStatus& message) override;
   void SendDeviceCanMessageStatus(const CanMessageStatus& message) override;
+  void SendDebugMessageStatus(const DebugMessageStatus& message) override;
 
  private:
   Timer timer_;

@@ -41,6 +41,7 @@ inline constexpr const char kTopicStatusStatus[] = "/device/status/status";
 inline constexpr const char kTopicMeasureStatus[] = "/device/measure/status";
 inline constexpr const char kTopicAlarmStatus[] = "/device/alarm/status";
 inline constexpr const char kTopicCanMessageStatus[] = "/device/can_message/status";
+inline constexpr const char kTopicDebugMessageStatus[] = "/device/debug_message/status";
 
 constexpr std::size_t topicLength(const char* topic)
 {
@@ -56,4 +57,5 @@ inline constexpr std::size_t kMessageTopicWidth = std::max({kInputTopicWidth,
 	topicLength(kTopicStatusStatus),
 	topicLength(kTopicMeasureStatus),
 	topicLength(kTopicAlarmStatus),
-	topicLength(kTopicCanMessageStatus)});
+	topicLength(kTopicCanMessageStatus),
+	topicLength(kTopicDebugMessageStatus)});

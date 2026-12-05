@@ -1,6 +1,6 @@
 add_executable(json_test_tests
   gen/example1_test.cpp
-  gen/test_module.cpp
+  gen/test_module_wrapper.cpp
 )
 
 target_include_directories(json_test_tests

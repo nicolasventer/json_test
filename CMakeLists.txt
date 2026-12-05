@@ -33,7 +33,7 @@ add_library(json_test
   src/console/utils/console_input.cpp
   src/console/console_main.cpp
   src/gen/console_module.cpp
-  src/device_logic.cpp
+  src/device_module_core.cpp
   src/utils/time.cpp
   src/utils/str.cpp
   libs/timer/Timer.cpp

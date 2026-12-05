@@ -1,6 +1,6 @@
 #pragma once
 
-#include "IModule.hpp"
+#include "IModuleWrapper.hpp"
 #include "Timer.hpp"
 #include "jwrap/jwrap.hpp"
 
@@ -19,7 +19,7 @@ template <typename T> struct ConsoleMessage
 	std::optional<std::string> alias;
 	T message;
 	std::string message_str;
-	std::function<void(IModuleLogic&)> receiveMessage;
+	std::function<void(IModuleCore&)> receiveMessage;
 	std::optional<std::chrono::milliseconds> period;
 	std::unique_ptr<Timer::TaskHandle> repeat;
 };

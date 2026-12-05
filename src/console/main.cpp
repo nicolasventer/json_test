@@ -1,7 +1,7 @@
 #include "console/console_main.hpp"
 #include "console/utils/console_input.hpp"
 #include "console_module.hpp"
-#include "device_logic.hpp"
+#include "device_module_core.hpp"
 #include "jwrap/jwrap.hpp"
 #include "utils/str.hpp"
 
@@ -60,8 +60,8 @@ int main(int argc, char** argv)
 		messages.sink = &message_file;
 	}
 
-	DeviceLogic logic;
-	ConsoleModule module{logic, messages};
+	DeviceModuleCore core;
+	ConsoleModule module{core, messages};
 	module.Start();
 
 	std::string error_message;
@@ -76,7 +76,7 @@ int main(int argc, char** argv)
 		bool eof = false;
 		while (!line.has_value() && !eof)
 		{
-			module.getTimer().sleep(std::chrono::milliseconds{20});
+			module.GetTimer().sleep(std::chrono::milliseconds{20});
 			const console::util::KeyRead read = console_input.pollKeys(draft);
 			eof = read.eof;
 			line = read.line;
@@ -105,7 +105,7 @@ int main(int argc, char** argv)
 		error_message = result.error_message;
 		if (error_message.empty() && result.index != static_cast<std::size_t>(-1))
 		{
-			applyCommand(console_messages[result.index], result, text, logic, module.getTimer(), command_history);
+			applyCommand(console_messages[result.index], result, text, core, module.GetTimer(), command_history);
 		}
 	}
 

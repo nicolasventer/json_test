@@ -2,7 +2,7 @@
 
 Projet C++17 qui simule un dispositif et vérifie les messages qu'il émet.
 
-`DeviceLogic` implémente la logique du dispositif derrière `IModule`. À la réception d'une `config` puis d'une commande `START`, chaque tick du minuteur envoie des messages `state`, `measure` ou `alarm`. `TestModule` enregistre le dernier message de chaque nom dans une `VariantMap`. Son usage est décrit dans [`libs/variant_map/README_fr.md`](libs/variant_map/README_fr.md). `Timer` fait avancer un temps virtuel, sans attendre le temps réel. Son usage est décrit dans [`libs/timer/README_fr.md`](libs/timer/README_fr.md). `AsyncCall` lit le clavier de `json_test_app`. Son usage est décrit dans [`libs/async_call/README_fr.md`](libs/async_call/README_fr.md). `ENUM_OSTREAM` écrit le nom d'un énumérateur sur un flux. Son usage est décrit dans [`libs/enum_ostream/README_fr.md`](libs/enum_ostream/README_fr.md). L'ordre d'appel et le classement des fichiers sont décrits dans [`squelette.md`](squelette.md).
+`DeviceModuleCore` implémente la logique du dispositif derrière `IModuleWrapper`. À la réception d'une `config` puis d'une commande `START`, chaque tick du minuteur envoie des messages `state`, `measure` ou `alarm`. `TestModuleWrapper` enregistre le dernier message de chaque nom dans une `VariantMap`. Son usage est décrit dans [`libs/variant_map/README_fr.md`](libs/variant_map/README_fr.md). `Timer` fait avancer un temps virtuel, sans attendre le temps réel. Son usage est décrit dans [`libs/timer/README_fr.md`](libs/timer/README_fr.md). `AsyncCall` lit le clavier de `json_test_app`. Son usage est décrit dans [`libs/async_call/README_fr.md`](libs/async_call/README_fr.md). `ENUM_OSTREAM` écrit le nom d'un énumérateur sur un flux. Son usage est décrit dans [`libs/enum_ostream/README_fr.md`](libs/enum_ostream/README_fr.md). L'ordre d'appel et le classement des fichiers sont décrits dans [`squelette.md`](squelette.md).
 
 [`specification_dsl_suite.md`](specification_dsl_suite.md) décrit un DSL de tests au format JSON. [`example1.json`](example1.json) est une suite d'exemple pour ce DSL. Les tests du dépôt sont écrits en C++ avec GoogleTest et rejouent ce scénario : aucun programme ne charge le fichier JSON.
 
@@ -53,4 +53,4 @@ On peut aussi lancer le binaire directement :
 .\build\tests\Debug\json_test_tests.exe
 ```
 
-Trois tests de `SuiteDispositif` (`DemarrageDuDispositif`, `MesureSousLeSeuil`, `SeuilDepasse`) doivent passer. `ArretDuDispositif` échoue volontairement : le traitement de la commande `STOP` est laissé inactif dans [`src/device_logic.cpp`](src/device_logic.cpp).
+Trois tests de `SuiteDispositif` (`DemarrageDuDispositif`, `MesureSousLeSeuil`, `SeuilDepasse`) doivent passer. `ArretDuDispositif` échoue volontairement : le traitement de la commande `STOP` est laissé inactif dans [`src/device_module_core.cpp`](src/device_module_core.cpp).

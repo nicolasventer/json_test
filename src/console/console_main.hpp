@@ -2,7 +2,7 @@
 
 #include "console_module.hpp"
 #include "console_types.hpp"
-#include "device_logic.hpp"
+#include "device_module_core.hpp"
 #include "jwrap/jwrap.hpp"
 
 #include <chrono>
@@ -28,7 +28,7 @@ struct ProgramOptions
 };
 
 // Fills message_str and receiveMessage from the JSON value and topicReceiveMap.
-// The received line is written before onReceive, so sends from the logic follow it.
+// The received line is written before OnReceive, so sends from the core follow it.
 void updateConsoleEntry(ConsoleEntry& entry, const jw::Value& message_value, console::LineBuffer& messages);
 
 // Paints over the previous frame: commands, list, history, the message log when show_messages
@@ -47,7 +47,7 @@ CommandResult handleCommand(const std::string& line, std::size_t entry_count);
 void applyCommand(ConsoleEntry& entry,
 	const CommandResult& result,
 	const std::string& line,
-	DeviceLogic& logic,
+	DeviceModuleCore& core,
 	Timer& timer,
 	console::LineBuffer& command_history);
 

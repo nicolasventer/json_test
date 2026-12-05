@@ -1,7 +1,7 @@
-#include "IModule.hpp"
+#include "IModuleWrapper.hpp"
 #include "Timer.hpp"
-#include "device_logic.hpp"
-#include "test_module.hpp"
+#include "device_module_core.hpp"
+#include "test_module_wrapper.hpp"
 #include "utils.hpp"
 
 #include <gtest/gtest.h>
@@ -14,10 +14,10 @@ namespace {
 
 class {{suite_class}} : public testing::Test {
  protected:
-  DeviceLogic logic;
-  TestModule module{logic, {{use_virtual_time}}};
+  DeviceModuleCore core;
+  TestModuleWrapper wrapper{core, {{use_virtual_time}}};
 
-  void SetUp() override { module.Start(); }
+  void SetUp() override { wrapper.Start(); }
 };
 
 {{#tests}}
@@ -33,7 +33,7 @@ TEST_F({{suite_class}}, {{method}}) {
   // {{.}}
 {{/can.source_comment}}
 {{#is_reset}}
-  module.expect.clear();
+  wrapper.expect.clear();
 {{/is_reset}}
 {{#is_receive}}
 {{#is_can}}
@@ -42,7 +42,7 @@ TEST_F({{suite_class}}, {{method}}) {
 {{#can.data}}
   {{var_name}}.data = {{can.data}};
 {{/can.data}}
-  logic.onReceive{{topic_pascal}}({{var_name}});
+  core.OnReceive{{topic_pascal}}({{var_name}});
 {{/is_can}}
 {{^is_can}}
   {{type_name}} {{var_name}}{};
@@ -54,19 +54,19 @@ TEST_F({{suite_class}}, {{method}}) {
   {{var_name}}.{{path}} = {{value}};
 {{/is_resize}}
 {{/fields}}
-  logic.onReceive{{topic_pascal}}({{var_name}});
+  core.OnReceive{{topic_pascal}}({{var_name}});
 {{/is_can}}
 {{/is_receive}}
 {{#is_sleep}}
-  module.getTimer().sleep(std::chrono::milliseconds({{ms}}));
+  wrapper.GetTimer().sleep(std::chrono::milliseconds({{ms}}));
 {{/is_sleep}}
 {{#is_expect_send}}
 {{#is_can}}
-  const {{type_name}}* {{var_name}} = module.expect.find_as<{{type_name}}>(std::string({{can.topic_with_slash}}) + std::to_string({{can.id_code_number}}));
+  const {{type_name}}* {{var_name}} = wrapper.expect.find_as<{{type_name}}>(std::string({{can.topic_with_slash}}) + std::to_string({{can.id_code_number}}));
   ASSERT_NE({{var_name}}, nullptr) << "aucun message \"{{can.id_text}}\" envoyé";
 {{/is_can}}
 {{^is_can}}
-  const {{type_name}}* {{var_name}} = module.expect.find_as<{{type_name}}>("{{topic_key}}");
+  const {{type_name}}* {{var_name}} = wrapper.expect.find_as<{{type_name}}>("{{topic_key}}");
   ASSERT_NE({{var_name}}, nullptr) << "aucun message \"{{topic_key}}\" envoyé";
 {{/is_can}}
 {{#fields}}
@@ -89,11 +89,11 @@ TEST_F({{suite_class}}, {{method}}) {
 {{/is_expect_send}}
 {{#is_expect_not_send}}
 {{#is_can}}
-  const {{type_name}}* {{var_name}} = module.expect.find_as<{{type_name}}>(std::string({{can.topic_with_slash}}) + std::to_string({{can.id_code_number}}));
+  const {{type_name}}* {{var_name}} = wrapper.expect.find_as<{{type_name}}>(std::string({{can.topic_with_slash}}) + std::to_string({{can.id_code_number}}));
   EXPECT_EQ({{var_name}}, nullptr) << "un message \"{{can.id_text}}\" inattendu";
 {{/is_can}}
 {{^is_can}}
-  const {{type_name}}* {{var_name}} = module.expect.find_as<{{type_name}}>("{{topic_key}}");
+  const {{type_name}}* {{var_name}} = wrapper.expect.find_as<{{type_name}}>("{{topic_key}}");
   EXPECT_EQ({{var_name}}, nullptr) << "un message \"{{topic_key}}\" inattendu";
 {{/is_can}}
 {{/is_expect_not_send}}

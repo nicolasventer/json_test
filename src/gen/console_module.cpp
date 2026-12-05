@@ -19,28 +19,28 @@ void writeSent(console::LineBuffer& out, const char* topic, const T& message) {
 
 }  // namespace
 
-ConsoleModule::ConsoleModule(IModuleLogic& logic, console::LineBuffer& messages) : logic_(logic), messages_(messages) {
-  logic_.setModule(*this);
+ConsoleModule::ConsoleModule(IModuleCore& core, console::LineBuffer& messages) : core_(core), messages_(messages) {
+  core_.SetWrapper(*this);
 }
 
-Timer& ConsoleModule::getTimer() { return timer_; }
+Timer& ConsoleModule::GetTimer() { return timer_; }
 
-IModuleLogic& ConsoleModule::getLogic() { return logic_; }
+IModuleCore& ConsoleModule::GetCore() { return core_; }
 
 void ConsoleModule::Start() { timer_.startReal(); }
 
-void ConsoleModule::sendDeviceStatusStatus(const StatusStatus& message) {
+void ConsoleModule::SendDeviceStatusStatus(const StatusStatus& message) {
   writeSent(messages_, kTopicStatusStatus, message);
 }
 
-void ConsoleModule::sendDeviceMeasureStatus(const MeasureStatus& message) {
+void ConsoleModule::SendDeviceMeasureStatus(const MeasureStatus& message) {
   writeSent(messages_, kTopicMeasureStatus, message);
 }
 
-void ConsoleModule::sendDeviceAlarmStatus(const AlarmStatus& message) {
+void ConsoleModule::SendDeviceAlarmStatus(const AlarmStatus& message) {
   writeSent(messages_, kTopicAlarmStatus, message);
 }
 
-void ConsoleModule::sendDeviceCanMessageStatus(const CanMessageStatus& message) {
+void ConsoleModule::SendDeviceCanMessageStatus(const CanMessageStatus& message) {
   writeSent(messages_, kTopicCanMessageStatus, message);
 }

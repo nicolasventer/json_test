@@ -4,24 +4,24 @@
 
 ```cpp
 std::ostringstream messages;
-DeviceLogic logic;
-ConsoleModule module{logic, messages};
+DeviceModuleCore core;
+ConsoleModule module{core, messages};
 module.Start();
 ```
 
-[`src/console/main.cpp`](src/console/main.cpp) construit ainsi l'application. [`tests/gen/example1_test.cpp`](tests/gen/example1_test.cpp) fait la même chose avec `TestModule`, puis appelle `module.Start()` dans `SetUp`.
+[`src/console/main.cpp`](src/console/main.cpp) construit ainsi l'application. [`tests/gen/example1_test.cpp`](tests/gen/example1_test.cpp) fait la même chose avec `TestModuleWrapper`, puis appelle `wrapper.Start()` dans `SetUp`.
 
-1. Constructeur de `IModuleLogic`. `DeviceLogic logic` construit d'abord cette base.
-2. Constructeur de `IModule`. `ConsoleModule` et `TestModule` en héritent : cette base est construite avant les membres du module.
-3. `IModuleLogic::setModule`. Le corps du constructeur du module appelle `logic_.setModule(*this)`, dans [`src/gen/console_module.cpp`](src/gen/console_module.cpp) et [`tests/gen/test_module.cpp`](tests/gen/test_module.cpp).
-4. `IModule::Start`. L'appelant l'invoque une fois l'objet construit. La méthode s'écrit `Start`.
+1. Constructeur de `IModuleCore`. `DeviceModuleCore core` construit d'abord cette base.
+2. Constructeur de `IModuleWrapper`. `ConsoleModule` et `TestModuleWrapper` en héritent : cette base est construite avant les membres du module.
+3. `IModuleCore::SetWrapper`. Le corps du constructeur du module appelle `core_.SetWrapper(*this)`, dans [`src/gen/console_module.cpp`](src/gen/console_module.cpp) et [`tests/gen/test_module_wrapper.cpp`](tests/gen/test_module_wrapper.cpp).
+4. `IModuleWrapper::Start`. L'appelant l'invoque une fois l'objet construit. La méthode s'écrit `Start`.
 
 ## Fichiers à générer
 
-- [`src/gen/IModule.hpp`](src/gen/IModule.hpp)
+- [`src/gen/IModuleWrapper.hpp`](src/gen/IModuleWrapper.hpp)
 - [`src/gen/console_module.hpp`](src/gen/console_module.hpp), [`src/gen/console_module.cpp`](src/gen/console_module.cpp)
 - [`src/console/main.cpp`](src/console/main.cpp)
-- [`tests/gen/test_module.hpp`](tests/gen/test_module.hpp), [`tests/gen/test_module.cpp`](tests/gen/test_module.cpp)
+- [`tests/gen/test_module_wrapper.hpp`](tests/gen/test_module_wrapper.hpp), [`tests/gen/test_module_wrapper.cpp`](tests/gen/test_module_wrapper.cpp)
 - [`tests/gen/example1_test.cpp`](tests/gen/example1_test.cpp)
 
 ## Fichiers à copier
@@ -33,5 +33,5 @@ module.Start();
 
 ## Fichiers à implémenter
 
-- [`src/device_logic.hpp`](src/device_logic.hpp)
-- [`src/device_logic.cpp`](src/device_logic.cpp)
+- [`src/device_module_core.hpp`](src/device_module_core.hpp)
+- [`src/device_module_core.cpp`](src/device_module_core.cpp)

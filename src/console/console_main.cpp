@@ -1,6 +1,6 @@
 #include "console/console_main.hpp"
 
-#include "IModule.hpp"
+#include "IModuleWrapper.hpp"
 #include "utils/str.hpp"
 #include "utils/time.hpp"
 
@@ -18,18 +18,18 @@
 namespace
 {
 
-	using TopicReceive = std::function<void(IModuleLogic&, ConsoleEntry&)>;
+	using TopicReceive = std::function<void(IModuleCore&, ConsoleEntry&)>;
 
 	const std::map<std::string, TopicReceive> topicReceiveMap = {
 		{kTopicCmdCommand,
-			[](IModuleLogic& logic, ConsoleEntry& entry)
-			{ logic.onReceiveDeviceCmdCommand(std::get<ConsoleMessage<CmdCommand>>(entry).message); }},
+			[](IModuleCore& core, ConsoleEntry& entry)
+			{ core.OnReceiveDeviceCmdCommand(std::get<ConsoleMessage<CmdCommand>>(entry).message); }},
 		{kTopicConfigStatus,
-			[](IModuleLogic& logic, ConsoleEntry& entry)
-			{ logic.onReceiveDeviceConfigStatus(std::get<ConsoleMessage<ConfigStatus>>(entry).message); }},
+			[](IModuleCore& core, ConsoleEntry& entry)
+			{ core.OnReceiveDeviceConfigStatus(std::get<ConsoleMessage<ConfigStatus>>(entry).message); }},
 		{kTopicCanMessageCommand,
-			[](IModuleLogic& logic, ConsoleEntry& entry)
-			{ logic.onReceiveDeviceCanMessageCommand(std::get<ConsoleMessage<CanMessageCommand>>(entry).message); }},
+			[](IModuleCore& core, ConsoleEntry& entry)
+			{ core.OnReceiveDeviceCanMessageCommand(std::get<ConsoleMessage<CanMessageCommand>>(entry).message); }},
 	};
 
 	// Width shared by the entry list and the command history.
@@ -118,7 +118,7 @@ void updateConsoleEntry(ConsoleEntry& entry, const jw::Value& message_value, con
 			}
 			const TopicReceive receive = found->second;
 			using Alternative = std::decay_t<decltype(alternative)>;
-			alternative.receiveMessage = [receive, &entry, &messages](IModuleLogic& logic)
+			alternative.receiveMessage = [receive, &entry, &messages](IModuleCore& core)
 			{
 				auto& current = std::get<Alternative>(entry);
 				util::time::assignStamp(current.message);
@@ -126,7 +126,7 @@ void updateConsoleEntry(ConsoleEntry& entry, const jw::Value& message_value, con
 				line << '[' << util::time::getLocalTimeStr() << "] <<< " << std::left
 					 << std::setw(static_cast<int>(kMessageTopicWidth)) << current.topic << " - " << current.message_str;
 				messages.push(line.str());
-				receive(logic, entry);
+				receive(core, entry);
 			};
 		},
 		entry);
@@ -238,7 +238,7 @@ CommandResult handleCommand(const std::string& line, std::size_t entry_count)
 void applyCommand(ConsoleEntry& entry,
 	const CommandResult& result,
 	const std::string& line,
-	DeviceLogic& logic,
+	DeviceModuleCore& core,
 	Timer& timer,
 	console::LineBuffer& command_history)
 {
@@ -252,13 +252,13 @@ void applyCommand(ConsoleEntry& entry,
 			}
 			else
 			{
-				alternative.receiveMessage(logic);
+				alternative.receiveMessage(core);
 				if (result.period)
 				{
 					alternative.repeat.reset();
 					alternative.period = result.period;
 					alternative.repeat = //
-						timer.executeAtEx(*result.period, [&alternative, &logic] { alternative.receiveMessage(logic); });
+						timer.executeAtEx(*result.period, [&alternative, &core] { alternative.receiveMessage(core); });
 				}
 			}
 			const std::string rate = result.period ? std::to_string(result.period->count()) + "ms" : "stop";

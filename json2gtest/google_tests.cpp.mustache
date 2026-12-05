@@ -1,6 +1,8 @@
 #include "IModuleWrapper.hpp"
 #include "Timer.hpp"
+#include "config.hpp"
 #include "device_module_core.hpp"
+#include "override_value_mock.hpp"
 #include "test_module_wrapper.hpp"
 #include "utils.hpp"
 
@@ -14,7 +16,11 @@ namespace {
 
 class {{suite_class}} : public testing::Test {
  protected:
-  DeviceModuleCore core;
+  core::Config config = core::loadConfig();
+{{#has_config_override}}
+  int config_override = (jw::override_json(config, jw::parse(R"json({{config_override_json}})json")), 0);
+{{/has_config_override}}
+  DeviceModuleCore core{config};
   TestModuleWrapper wrapper{core, {{use_virtual_time}}};
 
   void SetUp() override { wrapper.Start(); }

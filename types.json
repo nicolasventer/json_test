@@ -4,6 +4,7 @@
 	"StatusStatus": { "topicList": ["/device/status/status"], "enumFieldMap": { "status": "EStateStatus" } },
 	"MeasureStatus": { "topicList": ["/device/measure/status"], "enumFieldMap": { "samples.*.level": "EAlarmLevel" } },
 	"AlarmStatus": { "topicList": ["/device/alarm/status"], "enumFieldMap": { "level": "EAlarmLevel" } },
+	"DebugMessageStatus": { "topicList": ["/device/debug_message/status"], "enumFieldMap": {} },
 	"CanMessageCommand": { "topicList": ["/device/can_message/command"], "enumFieldMap": {}, "isCan": true },
 	"CanMessageStatus": { "topicList": ["/device/can_message/status"], "enumFieldMap": {}, "isCan": true }
 }

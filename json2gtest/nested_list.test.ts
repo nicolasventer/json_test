@@ -367,6 +367,42 @@ describe("absence répétée", () => {
 		expect(() => steps([["periodic_expect_not_send", 100, "/device/measure/status", { temperature: 1 }]])).toThrow("attend un topic");
 	});
 
+	test("config_override est un objet optionnel recopié tel quel", () => {
+		const absent = toView(
+			asSuite({
+				name: "Suite",
+				use_virtual_time: true,
+				tests: [{ name: "Cas", steps: [["reset_expect"]] }],
+			}),
+			catalog,
+			{},
+		);
+		expect(absent.has_config_override).toBe(false);
+		expect(absent.config_override_json).toBe("");
+
+		const present = toView(
+			asSuite({
+				name: "Suite",
+				use_virtual_time: true,
+				config_override: { probe: { kind: "TEMP" } },
+				tests: [{ name: "Cas", steps: [["reset_expect"]] }],
+			}),
+			catalog,
+			{},
+		);
+		expect(present.has_config_override).toBe(true);
+		expect(present.config_override_json).toBe('{"probe":{"kind":"TEMP"}}');
+
+		expect(() =>
+			asSuite({
+				name: "Suite",
+				use_virtual_time: true,
+				config_override: "override",
+				tests: [],
+			}),
+		).toThrow('champ "config_override" : objet attendu');
+	});
+
 	test("un topic CAN exige un id et n'efface pas la trame", () => {
 		const source = canRender([["periodic_expect_not_send", 100, "/device/can_message/status", { id: "ALARM" }]]);
 		expect(source).toContain('std::string("/device/can_message/status/") + std::to_string(4)');

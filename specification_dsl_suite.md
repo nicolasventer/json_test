@@ -37,7 +37,8 @@ La racine du document est une suite de tests contenant les champs suivants :
 | Champ              | Type    | Description                                                                                          |
 | ------------------ | ------- | ---------------------------------------------------------------------------------------------------- |
 | `name`             | chaîne  | Nom de la suite de tests.                                                                            |
-| `use_virtual_time` | booléen | `true` : le temps avance sans attendre. `false` : `sleep_ms` attend en temps réel. Obligatoire.      |
+| `use_virtual_time` | booléen | `true` : le temps avance sans attendre. `false` : `sleep_ms` attend en temps réel.                   |
+| `config_override`  | objet   | Écrase des valeurs par défaut qui peuvent servir dans une configuration. Tient lieu de variables. Tous les champs et sous-champs sont optionnels. Voir 2.3. Optionnel. |
 | `tests`            | tableau | Liste des tests de la suite.                                                                         |
 
 ### 2.2 Champs d'un test
@@ -48,6 +49,16 @@ Chaque élément de `tests` est un objet comportant les champs suivants :
 | ------- | ------- | ---------------------------------- |
 | `name`  | chaîne  | Nom du test.                       |
 | `steps` | tableau | Liste ordonnée des étapes du test. |
+
+### 2.3 `config_override`
+
+`config_override` est un champ optionnel de la suite. Il écrase des valeurs par défaut qui peuvent servir dans une configuration. Il tient lieu de système de variables : la suite écrit les valeurs qu'elle impose et omet les autres.
+
+Chaque champ peut être omis, à chaque profondeur. L'objet vide `{}` n'écrase aucune valeur.
+
+```json
+"config_override": { "periodMs": 100 }
+```
 
 ## 3. Liste des mots-clés
 
@@ -465,7 +476,10 @@ Une suite est invalide lorsque :
 - `$comment` n'est pas une chaîne ;
 - une liste imbriquée utilise `!=`, `contains` ou `not_contains` ;
 - la période d'un `periodic_receive`, d'un `periodic_expect_send` ou d'un `periodic_expect_not_send` n'est ni un entier strictement positif ni `"stop"` ;
-- `"stop"` ne correspond à aucune répétition active de ce mot-clé pour ce topic.
+- `"stop"` ne correspond à aucune répétition active de ce mot-clé pour ce topic ;
+- `config_override` est présent et n'est pas un objet.
+
+Un champ ou un sous-champ absent de `config_override` reste valide.
 
 ## 11. Cas particuliers
 

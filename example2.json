@@ -1,0 +1,13 @@
+{
+  "name": "Suite override",
+  "use_virtual_time": true,
+  "config_override": { "debugMessage": "override" },
+  "tests": [
+    {
+      "name": "Message de debug",
+      "steps": [
+        ["expect_send", "/device/debug_message/status", { "value": "override" }]
+      ]
+    }
+  ]
+}

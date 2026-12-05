@@ -30,6 +30,7 @@ type JsonTest = {
 type JsonTestSuite = {
 	name: string;
 	use_virtual_time: boolean;
+	config_override?: Record<string, any>;
 	tests: JsonTest[];
 };
 
@@ -117,6 +118,8 @@ type PeriodicArms = {
 type View = {
 	suite_class: string;
 	use_virtual_time: boolean;
+	has_config_override: boolean;
+	config_override_json: string;
 	tests: Array<{
 		method: string;
 		steps: StepView[];
@@ -592,15 +595,21 @@ function asTest(value: any, index: number): JsonTest {
 }
 
 // Validates the document root.
-// Requires name, use_virtual_time, and tests.
+// Requires name, use_virtual_time, and tests. config_override is an optional object.
 export function asSuite(value: any): JsonTestSuite {
 	if (!isPlainObject(value)) fail("la suite doit être un objet");
 	if (typeof value.name !== "string") fail('champ "name" manquant');
 	if (typeof value.use_virtual_time !== "boolean") fail('champ "use_virtual_time" manquant');
 	if (!Array.isArray(value.tests)) fail('champ "tests" manquant');
+	let config_override: Record<string, any> | undefined;
+	if (Object.hasOwn(value, "config_override")) {
+		if (!isPlainObject(value.config_override)) fail('champ "config_override" : objet attendu');
+		config_override = value.config_override;
+	}
 	return {
 		name: value.name,
 		use_virtual_time: value.use_virtual_time,
+		config_override,
 		tests: value.tests.map((test: any, index: number) => asTest(test, index)),
 	};
 }
@@ -1165,6 +1174,8 @@ export function toView(suite: JsonTestSuite, catalog: TypeCatalog, ids: IdMap): 
 	return {
 		suite_class: toCppName(suite.name, "nom de suite"),
 		use_virtual_time: suite.use_virtual_time,
+		has_config_override: suite.config_override !== undefined,
+		config_override_json: suite.config_override !== undefined ? JSON.stringify(suite.config_override) : "",
 		tests: suite.tests.map((test) => {
 			const counters: StepCounters = { dataIn: 0, dataOut: 0, periodicReceive: 0, periodicExpect: 0, periodicAbsent: 0 };
 			const arms: PeriodicArms = { receive: new Map(), expect: new Map(), absent: new Map() };
@@ -1184,15 +1195,39 @@ function readJson(filePath: string): any {
 	return JSON.parse(text);
 }
 
-if (import.meta.main) {
-	const root = path.join(import.meta.dir, "..");
-	const suite = asSuite(readJson(path.join(root, "example1.json")));
+const DEFAULT_DEBUG_TEST = `TEST(DeviceModuleCore, SendsDefaultDebugMessage) {
+  const core::Config config = core::loadConfig();
+  DeviceModuleCore core{config};
+  TestModuleWrapper wrapper{core, true};
+
+  const DebugMessageStatus* sent = wrapper.expect.find_as<DebugMessageStatus>("/device/debug_message/status");
+  ASSERT_NE(sent, nullptr) << "aucun message \\"/device/debug_message/status\\" envoyé";
+  EXPECT_EQ(sent->value, config.debugMessage);
+  EXPECT_EQ(sent->value, core::Config{}.debugMessage);
+}
+
+`;
+
+// Renders one suite to tests/gen.
+// The default debug test stays on example1: it loads the file and is not a suite step.
+function writeSuite(root: string, jsonName: string, cppName: string, keepDebugTest: boolean): void {
+	const suite = asSuite(readJson(path.join(root, jsonName)));
 	const catalog = asTypeCatalog(readJson(path.join(root, "types.json")));
 	const ids = asIdMap(readJson(path.join(root, "can_ids.json")));
 	const view: View = toView(suite, catalog, ids);
-	const google_tests_content = mustache
-		.render(tpl, view, undefined, { escape: (v) => v })
-		.replace(/\\\r?\n/g, "")
-		.replace(/\r?\n/g, "\r\n");
-	fs.writeFileSync(path.join(root, "tests", "gen", "example1_test.cpp"), google_tests_content);
+	let content = mustache.render(tpl, view, undefined, { escape: (v) => v }).replace(/\\\r?\n/g, "");
+	if (keepDebugTest) {
+		const closer = "}  // namespace";
+		const at = content.lastIndexOf(closer);
+		if (at < 0) fail("fin de namespace introuvable");
+		content = content.slice(0, at) + DEFAULT_DEBUG_TEST + content.slice(at);
+	}
+	content = content.replace(/\r?\n/g, "\r\n");
+	fs.writeFileSync(path.join(root, "tests", "gen", cppName), content);
+}
+
+if (import.meta.main) {
+	const root = path.join(import.meta.dir, "..");
+	writeSuite(root, "example1.json", "example1_test.cpp", true);
+	writeSuite(root, "example2.json", "example2_test.cpp", false);
 }

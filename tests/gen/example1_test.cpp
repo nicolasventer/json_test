@@ -1,6 +1,8 @@
 #include "IModuleWrapper.hpp"
 #include "Timer.hpp"
+#include "config.hpp"
 #include "device_module_core.hpp"
+#include "override_value_mock.hpp"
 #include "test_module_wrapper.hpp"
 #include "utils.hpp"
 

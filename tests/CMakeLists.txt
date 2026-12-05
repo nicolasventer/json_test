@@ -1,5 +1,6 @@
 add_executable(json_test_tests
   gen/example1_test.cpp
+  gen/example2_test.cpp
   gen/test_module_wrapper.cpp
 )
 

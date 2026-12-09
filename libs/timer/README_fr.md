@@ -51,7 +51,7 @@ Une durée négative, ou un minuteur encore inactif, ne fait rien.
 
 ## Tâches
 
-`executeAt(periode, callback)` enregistre une tâche. Elle devient due à `now() + periode`, puis à chaque multiple de sa période. Une période nulle ou négative devient 1 ms.
+`executeAt(periode, callback)` enregistre une tâche. Elle devient due à `now() + periode`, puis à chaque multiple de sa période. Une période nulle ou négative devient 1 ms. Passer `bImmediateExecute` à `true` place cette première échéance à `now()` ; la callback s'exécute toujours seulement depuis `sleep`, et les suivantes restent espacées d'une période.
 
 - `executeAt` garde le handle en interne. `executeAtEx(periode, callback)` renvoie `std::unique_ptr<TaskHandle>`. Détruire ce pointeur, ou appeler `release()`, retire la callback. Ignorer le retour détruit le temporaire à la fin de l'instruction, donc retire la callback tout de suite.
 - Sur les deux fonctions, la surcharge `void()` ignore le handle. La surcharge `void(const TaskHandle&)` le reçoit : `release()` retire la tâche, un second appel ne fait rien, et le destructeur de `TaskHandle` appelle `release()`. Une lambda à un argument, comme `[](const auto&) {}`, choisit la surcharge avec handle. Un callable qui convient aux deux surcharges est ambigu.
@@ -67,7 +67,7 @@ timer.sleep(std::chrono::milliseconds{500});
 tick->release(); // ou laisser tick sortir de portée
 ```
 
-`executeOnceAt(periode, callback)` reprend la même échéance, puis s'arrête. Après le retour de la callback, ou si elle lance une exception, la tâche appelle `release()` et n'est plus planifiée. Un saut d'horloge ne déclenche pas de rafale supplémentaire.
+`executeOnceAt(periode, callback)` reprend la même échéance, y compris `bImmediateExecute`, puis s'arrête. Après le retour de la callback, ou si elle lance une exception, la tâche appelle `release()` et n'est plus planifiée. Un saut d'horloge ne déclenche pas de rafale supplémentaire.
 
 `executeOnceAt` garde le handle en interne. `executeOnceAtEx(periode, callback)` renvoie `std::unique_ptr<TaskHandle>`. Conserver ce pointeur jusqu'à l'échéance ; le détruire plus tôt annule la tâche. Après l'unique exécution, `release()` détache le handle, donc le détruire ensuite ne fait rien. Ignorer le retour retire la callback tout de suite.
 

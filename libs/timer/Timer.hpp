@@ -54,37 +54,45 @@ public:
 	// No-op in Idle or when duration is negative.
 	void sleep(std::chrono::milliseconds duration);
 
-	// Repeating task owned by the timer. First due at now() + period.
-	// The callback can cancel through the handle.
+	// Repeating task owned by the timer.
+	// First due at now() + period, or at now() when bImmediateExecute is true. Later fires stay one period apart.
+	// The callback runs from sleep, not from this call. It can cancel through the handle.
 	// Periods of 0 or less become 1 ms.
-	void executeAt(std::chrono::milliseconds period, std::function<void(const TaskHandle&)> callback);
-	// Repeating task owned by the timer. First due at now() + period.
+	void executeAt(std::chrono::milliseconds period, std::function<void(const TaskHandle&)> callback, bool bImmediateExecute = false);
+	// Repeating task owned by the timer.
+	// First due at now() + period, or at now() when bImmediateExecute is true. Later fires stay one period apart.
+	// The callback runs from sleep, not from this call.
 	// Periods of 0 or less become 1 ms.
-	void executeAt(std::chrono::milliseconds period, std::function<void()> callback);
+	void executeAt(std::chrono::milliseconds period, std::function<void()> callback, bool bImmediateExecute = false);
 
 	// The caller owns the handle. The task lives until that handle is destroyed.
-	// The callback can cancel through the handle.
+	// First due at now() + period, or at now() when bImmediateExecute is true. Later fires stay one period apart.
+	// The callback runs from sleep, not from this call. It can cancel through the handle.
 	// Ignoring the return value destroys the temporary at the end of the statement, which removes the callback immediately.
-	[[nodiscard]] std::unique_ptr<TaskHandle> executeAtEx(std::chrono::milliseconds period, std::function<void(const TaskHandle&)> callback);
+	[[nodiscard]] std::unique_ptr<TaskHandle> executeAtEx(std::chrono::milliseconds period, std::function<void(const TaskHandle&)> callback, bool bImmediateExecute = false);
 	// The caller owns the handle. The task lives until that handle is destroyed.
+	// First due at now() + period, or at now() when bImmediateExecute is true. Later fires stay one period apart.
+	// The callback runs from sleep, not from this call.
 	// Ignoring the return value destroys the temporary at the end of the statement, which removes the callback immediately.
-	[[nodiscard]] std::unique_ptr<TaskHandle> executeAtEx(std::chrono::milliseconds period, std::function<void()> callback);
+	[[nodiscard]] std::unique_ptr<TaskHandle> executeAtEx(std::chrono::milliseconds period, std::function<void()> callback, bool bImmediateExecute = false);
 
-	// One-shot task owned by the timer. Due once at now() + period, then release().
-	// The callback can cancel through the handle.
+	// One-shot task owned by the timer. Due once at now() + period, or at now() when bImmediateExecute is true, then release().
+	// The callback runs from sleep, not from this call. It can cancel through the handle.
 	// Periods of 0 or less become 1 ms.
-	void executeOnceAt(std::chrono::milliseconds period, std::function<void(const TaskHandle&)> callback);
-	// One-shot task owned by the timer. Due once at now() + period, then release().
+	void executeOnceAt(std::chrono::milliseconds period, std::function<void(const TaskHandle&)> callback, bool bImmediateExecute = false);
+	// One-shot task owned by the timer. Due once at now() + period, or at now() when bImmediateExecute is true, then release().
+	// The callback runs from sleep, not from this call.
 	// Periods of 0 or less become 1 ms.
-	void executeOnceAt(std::chrono::milliseconds period, std::function<void()> callback);
+	void executeOnceAt(std::chrono::milliseconds period, std::function<void()> callback, bool bImmediateExecute = false);
 
-	// The caller owns the handle. The task fires once at now() + period, then release().
-	// It also ends if the handle is destroyed before that.
+	// The caller owns the handle. The task fires once at now() + period, or at now() when bImmediateExecute is true, then release().
+	// The callback runs from sleep, not from this call. It also ends if the handle is destroyed before that.
 	// Ignoring the return value destroys the temporary at the end of the statement, which removes the callback immediately.
-	[[nodiscard]] std::unique_ptr<TaskHandle> executeOnceAtEx(std::chrono::milliseconds period, std::function<void(const TaskHandle&)> callback);
-	// The caller owns the handle. The task fires once at now() + period, then release().
+	[[nodiscard]] std::unique_ptr<TaskHandle> executeOnceAtEx(std::chrono::milliseconds period, std::function<void(const TaskHandle&)> callback, bool bImmediateExecute = false);
+	// The caller owns the handle. The task fires once at now() + period, or at now() when bImmediateExecute is true, then release().
+	// The callback runs from sleep, not from this call.
 	// Ignoring the return value destroys the temporary at the end of the statement, which removes the callback immediately.
-	[[nodiscard]] std::unique_ptr<TaskHandle> executeOnceAtEx(std::chrono::milliseconds period, std::function<void()> callback);
+	[[nodiscard]] std::unique_ptr<TaskHandle> executeOnceAtEx(std::chrono::milliseconds period, std::function<void()> callback, bool bImmediateExecute = false);
 
 private:
 	enum class Mode

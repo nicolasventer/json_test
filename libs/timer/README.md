@@ -51,7 +51,7 @@ A negative duration, or a timer that is still inactive, does nothing.
 
 ## Tasks
 
-`executeAt(period, callback)` registers a task. It becomes due at `now() + period`, then at every multiple of its period. A zero or negative period becomes 1 ms.
+`executeAt(period, callback)` registers a task. It becomes due at `now() + period`, then at every multiple of its period. A zero or negative period becomes 1 ms. Pass `bImmediateExecute` as `true` to move that first deadline to `now()`; the callback still runs only from `sleep`, and later fires stay one period apart.
 
 - `executeAt` keeps the handle internally. `executeAtEx(period, callback)` returns `std::unique_ptr<TaskHandle>`. Destroying that pointer, or calling `release()`, removes the callback. Ignoring the return destroys the temporary at the end of the statement, so the callback is removed immediately.
 - On both functions, the `void()` overload ignores the handle. The `void(const TaskHandle&)` overload receives it: `release()` removes the task, a second call does nothing, and the `TaskHandle` destructor calls `release()`. A one-argument lambda such as `[](const auto&) {}` selects the handle overload. A callable that fits both overloads is ambiguous.
@@ -67,7 +67,7 @@ timer.sleep(std::chrono::milliseconds{500});
 tick->release(); // or let tick leave scope
 ```
 
-`executeOnceAt(period, callback)` uses the same deadline, then stops. After the callback returns, or if it throws, the task calls `release()` and is not scheduled again. A clock jump does not burst extra runs.
+`executeOnceAt(period, callback)` uses the same deadline, including `bImmediateExecute`, then stops. After the callback returns, or if it throws, the task calls `release()` and is not scheduled again. A clock jump does not burst extra runs.
 
 `executeOnceAt` keeps the handle internally. `executeOnceAtEx(period, callback)` returns `std::unique_ptr<TaskHandle>`. Keep that pointer until the deadline; destroying it earlier cancels the task. After the single fire, `release()` detaches the handle, so destroying it later does nothing. Ignoring the return removes the callback immediately.
 

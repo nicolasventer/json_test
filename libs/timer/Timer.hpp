@@ -63,6 +63,10 @@ public:
 	void executeAt(std::chrono::milliseconds period, std::function<void()> callback);
 
 	// The caller owns the handle. The task lives until that handle is destroyed.
+	// The callback can cancel through the handle.
+	// Ignoring the return value destroys the temporary at the end of the statement, which removes the callback immediately.
+	[[nodiscard]] std::unique_ptr<TaskHandle> executeAtEx(std::chrono::milliseconds period, std::function<void(const TaskHandle&)> callback);
+	// The caller owns the handle. The task lives until that handle is destroyed.
 	// Ignoring the return value destroys the temporary at the end of the statement, which removes the callback immediately.
 	[[nodiscard]] std::unique_ptr<TaskHandle> executeAtEx(std::chrono::milliseconds period, std::function<void()> callback);
 

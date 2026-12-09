@@ -53,8 +53,8 @@ A negative duration, or a timer that is still inactive, does nothing.
 
 `executeAt(period, callback)` registers a task. It becomes due at `now() + period`, then at every multiple of its period. A zero or negative period becomes 1 ms.
 
-- The `void()` overload ignores the handle. The `void(const TaskHandle&)` overload receives it: `release()` removes the task, a second call does nothing, and the `TaskHandle` destructor calls `release()`.
-- `executeAtEx(period, callback)` registers a `void()` callback and returns `std::unique_ptr<TaskHandle>`. Destroying that pointer, or calling `release()`, removes the callback. Ignoring the return destroys the temporary at the end of the statement, so the callback is removed immediately.
+- `executeAt` keeps the handle internally. `executeAtEx(period, callback)` returns `std::unique_ptr<TaskHandle>`. Destroying that pointer, or calling `release()`, removes the callback. Ignoring the return destroys the temporary at the end of the statement, so the callback is removed immediately.
+- On both functions, the `void()` overload ignores the handle. The `void(const TaskHandle&)` overload receives it: `release()` removes the task, a second call does nothing, and the `TaskHandle` destructor calls `release()`. A one-argument lambda such as `[](const auto&) {}` selects the handle overload. A callable that fits both overloads is ambiguous.
 
 `executeAt` and `executeAtEx` do not call the callback. Only a `sleep` that reaches the deadline does.
 

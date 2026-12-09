@@ -53,8 +53,8 @@ Une durée négative, ou un minuteur encore inactif, ne fait rien.
 
 `executeAt(periode, callback)` enregistre une tâche. Elle devient due à `now() + periode`, puis à chaque multiple de sa période. Une période nulle ou négative devient 1 ms.
 
-- La surcharge `void()` ignore le handle. La surcharge `void(const TaskHandle&)` le reçoit : `release()` retire la tâche, un second appel ne fait rien, et le destructeur de `TaskHandle` appelle `release()`.
-- `executeAtEx(periode, callback)` enregistre une callback `void()` et renvoie `std::unique_ptr<TaskHandle>`. Détruire ce pointeur, ou appeler `release()`, retire la callback. Ignorer le retour détruit le temporaire à la fin de l'instruction, donc retire la callback tout de suite.
+- `executeAt` garde le handle en interne. `executeAtEx(periode, callback)` renvoie `std::unique_ptr<TaskHandle>`. Détruire ce pointeur, ou appeler `release()`, retire la callback. Ignorer le retour détruit le temporaire à la fin de l'instruction, donc retire la callback tout de suite.
+- Sur les deux fonctions, la surcharge `void()` ignore le handle. La surcharge `void(const TaskHandle&)` le reçoit : `release()` retire la tâche, un second appel ne fait rien, et le destructeur de `TaskHandle` appelle `release()`. Une lambda à un argument, comme `[](const auto&) {}`, choisit la surcharge avec handle. Un callable qui convient aux deux surcharges est ambigu.
 
 `executeAt` et `executeAtEx` n'appellent pas la callback. Seul un `sleep` qui atteint l'échéance le fait.
 

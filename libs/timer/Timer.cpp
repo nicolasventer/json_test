@@ -173,7 +173,7 @@ void Timer::executeAt(std::chrono::milliseconds period, std::function<void()> ca
 		});
 }
 
-std::unique_ptr<Timer::TaskHandle> Timer::executeAtEx(std::chrono::milliseconds period, std::function<void()> callback)
+std::unique_ptr<Timer::TaskHandle> Timer::executeAtEx(std::chrono::milliseconds period, std::function<void(const TaskHandle&)> callback)
 {
 	// The returned handle is not stored in the task. Destroying it cancels.
 	period = normalizePeriod(period);
@@ -184,18 +184,23 @@ std::unique_ptr<Timer::TaskHandle> Timer::executeAtEx(std::chrono::milliseconds 
 	tasks_.push_back(Task{.id = id,
 		.period = period,
 		.next = now() + period,
-		.fn =
-			[callback = std::move(callback)](const TaskHandle&)
+		.fn = std::move(callback),
+		.owned = std::unique_ptr<TaskHandle>{},
+		.handle = raw,
+		.cancelled = false});
+	return handle;
+}
+
+std::unique_ptr<Timer::TaskHandle> Timer::executeAtEx(std::chrono::milliseconds period, std::function<void()> callback)
+{
+	return executeAtEx(period,
+		[callback = std::move(callback)](const TaskHandle&)
 		{
 			if (callback)
 			{
 				callback();
 			}
-		},
-		.owned = std::unique_ptr<TaskHandle>{},
-		.handle = raw,
-		.cancelled = false});
-	return handle;
+		});
 }
 
 std::chrono::milliseconds Timer::timeUntilNext(std::chrono::milliseconds current) const

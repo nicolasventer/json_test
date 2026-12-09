@@ -19,14 +19,14 @@ public:
 	{
 	public:
 		~TaskHandle();
-		void release() const;
+		void release();
 
 		// Freezes this task. Time spent paused does not count toward its deadline.
 		// A second call does nothing. A released handle does nothing.
-		void pause() const;
+		void pause();
 		// Continues a paused task. Its deadline moves forward by the time it was paused.
 		// Does nothing when the task is not paused, or when the handle is released.
-		void resume() const;
+		void resume();
 		// True only while this task is paused.
 		[[nodiscard]] bool paused() const;
 
@@ -39,8 +39,8 @@ public:
 		friend class Timer;
 		TaskHandle(Timer& timer, size_t id);
 
-		mutable Timer* timer_ = nullptr;
-		mutable size_t id_ = 0;
+		Timer* timer_ = nullptr;
+		size_t id_ = 0;
 	};
 
 	Timer() = default;
@@ -68,7 +68,7 @@ public:
 	// First due at now() + period, or at now() when bImmediateExecute is true. Later fires stay one period apart.
 	// The callback runs from sleep, not from this call. It can cancel through the handle.
 	// Periods of 0 or less become 1 ms.
-	void executeAt(std::chrono::milliseconds period, std::function<void(const TaskHandle&)> callback, bool bImmediateExecute = false);
+	void executeAt(std::chrono::milliseconds period, std::function<void(TaskHandle&)> callback, bool bImmediateExecute = false);
 	// Repeating task owned by the timer.
 	// First due at now() + period, or at now() when bImmediateExecute is true. Later fires stay one period apart.
 	// The callback runs from sleep, not from this call.
@@ -79,7 +79,7 @@ public:
 	// First due at now() + period, or at now() when bImmediateExecute is true. Later fires stay one period apart.
 	// The callback runs from sleep, not from this call. It can cancel through the handle.
 	// Ignoring the return value destroys the temporary at the end of the statement, which removes the callback immediately.
-	[[nodiscard]] std::unique_ptr<TaskHandle> executeAtEx(std::chrono::milliseconds period, std::function<void(const TaskHandle&)> callback, bool bImmediateExecute = false);
+	[[nodiscard]] std::unique_ptr<TaskHandle> executeAtEx(std::chrono::milliseconds period, std::function<void(TaskHandle&)> callback, bool bImmediateExecute = false);
 	// The caller owns the handle. The task lives until that handle is destroyed.
 	// First due at now() + period, or at now() when bImmediateExecute is true. Later fires stay one period apart.
 	// The callback runs from sleep, not from this call.
@@ -89,7 +89,7 @@ public:
 	// One-shot task owned by the timer. Due once at now() + period, or at now() when bImmediateExecute is true, then release().
 	// The callback runs from sleep, not from this call. It can cancel through the handle.
 	// Periods of 0 or less become 1 ms.
-	void executeOnceAt(std::chrono::milliseconds period, std::function<void(const TaskHandle&)> callback, bool bImmediateExecute = false);
+	void executeOnceAt(std::chrono::milliseconds period, std::function<void(TaskHandle&)> callback, bool bImmediateExecute = false);
 	// One-shot task owned by the timer. Due once at now() + period, or at now() when bImmediateExecute is true, then release().
 	// The callback runs from sleep, not from this call.
 	// Periods of 0 or less become 1 ms.
@@ -98,7 +98,7 @@ public:
 	// The caller owns the handle. The task fires once at now() + period, or at now() when bImmediateExecute is true, then release().
 	// The callback runs from sleep, not from this call. It also ends if the handle is destroyed before that.
 	// Ignoring the return value destroys the temporary at the end of the statement, which removes the callback immediately.
-	[[nodiscard]] std::unique_ptr<TaskHandle> executeOnceAtEx(std::chrono::milliseconds period, std::function<void(const TaskHandle&)> callback, bool bImmediateExecute = false);
+	[[nodiscard]] std::unique_ptr<TaskHandle> executeOnceAtEx(std::chrono::milliseconds period, std::function<void(TaskHandle&)> callback, bool bImmediateExecute = false);
 	// The caller owns the handle. The task fires once at now() + period, or at now() when bImmediateExecute is true, then release().
 	// The callback runs from sleep, not from this call.
 	// Ignoring the return value destroys the temporary at the end of the statement, which removes the callback immediately.
@@ -117,7 +117,7 @@ private:
 		size_t id = 0;
 		std::chrono::milliseconds period{0};
 		std::chrono::milliseconds next{0};
-		std::function<void(const TaskHandle&)> fn;
+		std::function<void(TaskHandle&)> fn;
 		std::unique_ptr<TaskHandle> owned;
 		TaskHandle* handle = nullptr;
 		bool cancelled = false;

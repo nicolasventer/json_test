@@ -21,13 +21,13 @@ namespace
 	}
 
 	// Runs the callback once, then release(), including when the callback throws.
-	std::function<void(const Timer::TaskHandle&)> runOnce(std::function<void(const Timer::TaskHandle&)> callback)
+	std::function<void(Timer::TaskHandle&)> runOnce(std::function<void(Timer::TaskHandle&)> callback)
 	{
-		return [callback = std::move(callback)](const Timer::TaskHandle& handle)
+		return [callback = std::move(callback)](Timer::TaskHandle& handle)
 		{
 			struct Releaser
 			{
-				const Timer::TaskHandle& handle;
+				Timer::TaskHandle& handle;
 				~Releaser() { handle.release(); }
 			} releaser{handle};
 
@@ -41,7 +41,7 @@ namespace
 
 Timer::TaskHandle::~TaskHandle() { release(); }
 
-void Timer::TaskHandle::release() const
+void Timer::TaskHandle::release()
 {
 	// Detach this handle, drop it from live_handles_, then cancel the task.
 	if (timer_ == nullptr)
@@ -59,7 +59,7 @@ void Timer::TaskHandle::release() const
 	timer->cancel(id);
 }
 
-void Timer::TaskHandle::pause() const
+void Timer::TaskHandle::pause()
 {
 	if (timer_ == nullptr)
 	{
@@ -68,7 +68,7 @@ void Timer::TaskHandle::pause() const
 	timer_->pause(id_);
 }
 
-void Timer::TaskHandle::resume() const
+void Timer::TaskHandle::resume()
 {
 	if (timer_ == nullptr)
 	{
@@ -189,7 +189,7 @@ void Timer::sleep(std::chrono::milliseconds duration)
 	}
 }
 
-void Timer::executeAt(std::chrono::milliseconds period, std::function<void(const TaskHandle&)> callback, bool bImmediateExecute)
+void Timer::executeAt(std::chrono::milliseconds period, std::function<void(TaskHandle&)> callback, bool bImmediateExecute)
 {
 	// The timer stores the handle, so the task stays until cancel or destruction.
 	period = normalizePeriod(period);
@@ -210,7 +210,7 @@ void Timer::executeAt(std::chrono::milliseconds period, std::function<void(const
 void Timer::executeAt(std::chrono::milliseconds period, std::function<void()> callback, bool bImmediateExecute)
 {
 	executeAt(period,
-		[callback = std::move(callback)](const TaskHandle&)
+		[callback = std::move(callback)](TaskHandle&)
 		{
 			if (callback)
 			{
@@ -220,7 +220,7 @@ void Timer::executeAt(std::chrono::milliseconds period, std::function<void()> ca
 		bImmediateExecute);
 }
 
-std::unique_ptr<Timer::TaskHandle> Timer::executeAtEx(std::chrono::milliseconds period, std::function<void(const TaskHandle&)> callback, bool bImmediateExecute)
+std::unique_ptr<Timer::TaskHandle> Timer::executeAtEx(std::chrono::milliseconds period, std::function<void(TaskHandle&)> callback, bool bImmediateExecute)
 {
 	// The returned handle is not stored in the task. Destroying it cancels.
 	period = normalizePeriod(period);
@@ -242,7 +242,7 @@ std::unique_ptr<Timer::TaskHandle> Timer::executeAtEx(std::chrono::milliseconds 
 std::unique_ptr<Timer::TaskHandle> Timer::executeAtEx(std::chrono::milliseconds period, std::function<void()> callback, bool bImmediateExecute)
 {
 	return executeAtEx(period,
-		[callback = std::move(callback)](const TaskHandle&)
+		[callback = std::move(callback)](TaskHandle&)
 		{
 			if (callback)
 			{
@@ -252,7 +252,7 @@ std::unique_ptr<Timer::TaskHandle> Timer::executeAtEx(std::chrono::milliseconds 
 		bImmediateExecute);
 }
 
-void Timer::executeOnceAt(std::chrono::milliseconds period, std::function<void(const TaskHandle&)> callback, bool bImmediateExecute)
+void Timer::executeOnceAt(std::chrono::milliseconds period, std::function<void(TaskHandle&)> callback, bool bImmediateExecute)
 {
 	// Fires through executeAt, then release() so the task does not repeat.
 	executeAt(period, runOnce(std::move(callback)), bImmediateExecute);
@@ -261,7 +261,7 @@ void Timer::executeOnceAt(std::chrono::milliseconds period, std::function<void(c
 void Timer::executeOnceAt(std::chrono::milliseconds period, std::function<void()> callback, bool bImmediateExecute)
 {
 	executeOnceAt(period,
-		[callback = std::move(callback)](const TaskHandle&)
+		[callback = std::move(callback)](TaskHandle&)
 		{
 			if (callback)
 			{
@@ -271,7 +271,7 @@ void Timer::executeOnceAt(std::chrono::milliseconds period, std::function<void()
 		bImmediateExecute);
 }
 
-std::unique_ptr<Timer::TaskHandle> Timer::executeOnceAtEx(std::chrono::milliseconds period, std::function<void(const TaskHandle&)> callback, bool bImmediateExecute)
+std::unique_ptr<Timer::TaskHandle> Timer::executeOnceAtEx(std::chrono::milliseconds period, std::function<void(TaskHandle&)> callback, bool bImmediateExecute)
 {
 	// Same one-shot as executeOnceAt. The caller owns the handle until it fires or is destroyed.
 	return executeAtEx(period, runOnce(std::move(callback)), bImmediateExecute);
@@ -280,7 +280,7 @@ std::unique_ptr<Timer::TaskHandle> Timer::executeOnceAtEx(std::chrono::milliseco
 std::unique_ptr<Timer::TaskHandle> Timer::executeOnceAtEx(std::chrono::milliseconds period, std::function<void()> callback, bool bImmediateExecute)
 {
 	return executeOnceAtEx(period,
-		[callback = std::move(callback)](const TaskHandle&)
+		[callback = std::move(callback)](TaskHandle&)
 		{
 			if (callback)
 			{
@@ -348,7 +348,7 @@ void Timer::pollAt(std::chrono::milliseconds current)
 				continue;
 			}
 
-			const std::function<void(const TaskHandle&)> fn = task->fn;
+			const std::function<void(TaskHandle&)> fn = task->fn;
 			TaskHandle& handle = *task->handle;
 			fn(handle);
 		}

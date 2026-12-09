@@ -59,6 +59,33 @@ void Timer::TaskHandle::release() const
 	timer->cancel(id);
 }
 
+void Timer::TaskHandle::pause() const
+{
+	if (timer_ == nullptr)
+	{
+		return;
+	}
+	timer_->pause(id_);
+}
+
+void Timer::TaskHandle::resume() const
+{
+	if (timer_ == nullptr)
+	{
+		return;
+	}
+	timer_->resume(id_);
+}
+
+bool Timer::TaskHandle::paused() const
+{
+	if (timer_ == nullptr)
+	{
+		return false;
+	}
+	return timer_->isPaused(id_);
+}
+
 Timer::TaskHandle::TaskHandle(Timer& timer, size_t id) : timer_(&timer), id_(id) { timer.live_handles_.push_back(this); }
 
 Timer::~Timer()
@@ -270,7 +297,7 @@ std::chrono::milliseconds Timer::timeUntilNext(std::chrono::milliseconds current
 	std::chrono::milliseconds earliest{0};
 	for (const Task& task : tasks_)
 	{
-		if (task.cancelled)
+		if (task.cancelled || task.paused)
 		{
 			continue;
 		}
@@ -298,7 +325,7 @@ void Timer::pollAt(std::chrono::milliseconds current)
 		std::vector<size_t> due;
 		for (Task& task : tasks_)
 		{
-			if (task.cancelled)
+			if (task.cancelled || task.paused)
 			{
 				continue;
 			}
@@ -339,6 +366,44 @@ void Timer::cancel(size_t id)
 	}
 	task->cancelled = true;
 	task->fn = nullptr;
+}
+
+void Timer::pause(size_t id)
+{
+	Task* const task = find(id);
+	if (task == nullptr || task->cancelled || task->paused)
+	{
+		return;
+	}
+	task->paused = true;
+	task->paused_at = now();
+}
+
+void Timer::resume(size_t id)
+{
+	Task* const task = find(id);
+	if (task == nullptr || task->cancelled || !task->paused)
+	{
+		return;
+	}
+	const auto current = now();
+	if (current > task->paused_at)
+	{
+		task->next += current - task->paused_at;
+	}
+	task->paused = false;
+}
+
+bool Timer::isPaused(size_t id) const
+{
+	for (const Task& task : tasks_)
+	{
+		if (task.id == id)
+		{
+			return task.paused && !task.cancelled;
+		}
+	}
+	return false;
 }
 
 void Timer::reap()

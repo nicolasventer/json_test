@@ -56,6 +56,8 @@ A negative duration, or a timer that is still inactive, does nothing.
 - `executeAt` keeps the handle internally. `executeAtEx(period, callback)` returns `std::unique_ptr<TaskHandle>`. Destroying that pointer, or calling `release()`, removes the callback. Ignoring the return destroys the temporary at the end of the statement, so the callback is removed immediately.
 - On both functions, the `void()` overload ignores the handle. The `void(const TaskHandle&)` overload receives it: `release()` removes the task, a second call does nothing, and the `TaskHandle` destructor calls `release()`. A one-argument lambda such as `[](const auto&) {}` selects the handle overload. A callable that fits both overloads is ambiguous.
 
+`pause()` freezes that task's countdown. `sleep` keeps running other tasks and does not wait on a paused one. A second `pause()` does nothing, so the frozen instant stays put. `resume()` moves the deadline forward by the time spent paused, then the task continues with the same time remaining. Time spent paused does not fire as a burst. `resume()` while the task is running does nothing. Pausing from inside the callback freezes the next deadline, because that deadline was already advanced by one period. `paused()` is true only while the task is paused. A released handle ignores `pause()` and `resume()`.
+
 `executeAt` and `executeAtEx` do not call the callback. Only a `sleep` that reaches the deadline does.
 
 ```cpp

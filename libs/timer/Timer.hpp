@@ -14,11 +14,21 @@ class Timer
 public:
 	// Cancels its task when destroyed or when release() is called.
 	// executeAt and executeOnceAt keep this internally; executeAtEx and executeOnceAtEx return it to the caller.
+	// pause() freezes this task's countdown. resume() continues it with the same time remaining.
 	class TaskHandle
 	{
 	public:
 		~TaskHandle();
 		void release() const;
+
+		// Freezes this task. Time spent paused does not count toward its deadline.
+		// A second call does nothing. A released handle does nothing.
+		void pause() const;
+		// Continues a paused task. Its deadline moves forward by the time it was paused.
+		// Does nothing when the task is not paused, or when the handle is released.
+		void resume() const;
+		// True only while this task is paused.
+		[[nodiscard]] bool paused() const;
 
 		TaskHandle(const TaskHandle&) = delete;
 		TaskHandle& operator=(const TaskHandle&) = delete;
@@ -111,12 +121,17 @@ private:
 		std::unique_ptr<TaskHandle> owned;
 		TaskHandle* handle = nullptr;
 		bool cancelled = false;
+		bool paused = false;
+		std::chrono::milliseconds paused_at{0};
 	};
 
 	[[nodiscard]] std::chrono::milliseconds timeUntilNext(std::chrono::milliseconds current) const;
 	void poll();
 	void pollAt(std::chrono::milliseconds current);
 	void cancel(size_t id);
+	void pause(size_t id);
+	void resume(size_t id);
+	[[nodiscard]] bool isPaused(size_t id) const;
 	void reap();
 	Task* find(size_t id);
 

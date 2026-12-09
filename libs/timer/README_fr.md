@@ -56,6 +56,8 @@ Une durée négative, ou un minuteur encore inactif, ne fait rien.
 - `executeAt` garde le handle en interne. `executeAtEx(periode, callback)` renvoie `std::unique_ptr<TaskHandle>`. Détruire ce pointeur, ou appeler `release()`, retire la callback. Ignorer le retour détruit le temporaire à la fin de l'instruction, donc retire la callback tout de suite.
 - Sur les deux fonctions, la surcharge `void()` ignore le handle. La surcharge `void(const TaskHandle&)` le reçoit : `release()` retire la tâche, un second appel ne fait rien, et le destructeur de `TaskHandle` appelle `release()`. Une lambda à un argument, comme `[](const auto&) {}`, choisit la surcharge avec handle. Un callable qui convient aux deux surcharges est ambigu.
 
+`pause()` fige le compte à rebours de cette tâche. `sleep` continue les autres tâches et n'attend pas une tâche en pause. Un second `pause()` ne fait rien, donc l'instant figé ne bouge pas. `resume()` avance l'échéance du temps passé en pause, puis la tâche reprend avec le même temps restant. Le temps passé en pause ne part pas en rafale. `resume()` alors que la tâche tourne ne fait rien. Mettre en pause depuis la callback fige l'échéance suivante, car cette échéance a déjà été avancée d'une période. `paused()` n'est vrai que pendant la pause. Un handle libéré ignore `pause()` et `resume()`.
+
 `executeAt` et `executeAtEx` n'appellent pas la callback. Seul un `sleep` qui atteint l'échéance le fait.
 
 ```cpp

@@ -2,7 +2,6 @@
 #include "Timer.hpp"
 #include "config.hpp"
 #include "device_module_core.hpp"
-#include "override_value_mock.hpp"
 #include "test_module_wrapper.hpp"
 #include "utils.hpp"
 
@@ -17,7 +16,7 @@ namespace {
 class SuiteOverride : public testing::Test {
  protected:
   core::Config config = core::loadConfig();
-  int config_override = (jw::override_json(config, jw::parse(R"json({"debugMessage":"override"})json")), 0);
+  int config_override = (jw::override_from_json(config, jw::parse(R"json({"debugMessage":"override"})json")), 0);
   DeviceModuleCore core{config};
   TestModuleWrapper wrapper{core, true};
 

@@ -125,9 +125,16 @@ namespace jw
 
 	template <class T> struct VariantTraits;
 
+	// Encode a C++ value. Built-ins include string, bool, numbers, nullptr, optional, vector, array, C array, map, and vector of pairs.
+	// Registered types and Converter<T> work too.
 	template <class T> Value to_value(const T& value);
 
+	// Decode value as T. Read a C array with read_to. Throws type_error, missing_key, or std::out_of_range.
 	template <class T> T from_json(const Value& value);
+
+	// Update data from the fields or elements that are present. Omitted ones stay.
+	// A new key, a new vector element, $replace, or a changed variant alternative is read with from_json.
+	template <class T> void override_from_json(T& data, const Value& value);
 
 	namespace detail
 	{
@@ -135,11 +142,21 @@ namespace jw
 		template <class T, class Tuple, std::size_t... I>
 		Value schema_from_array(const Tuple& fields, std::index_sequence<I...> indices);
 
+		inline Value without_key(const Value& value, const char* key);
+
+		inline bool requests_replace(const Value& value);
+
+		template <class T> bool take_object_replace(T& data, const Value& value);
+
+		template <class T> bool take_array_replace(T& data, const Value& value);
+
 	} // namespace detail
 
 	namespace schema
 	{
 
+		// Draft 2020-12 schema of a registered type, or of a Converter<T> that defines schema().
+		// Only the outermost call sets $schema. Call of<U>() from inside Converter<T>::schema() for another type.
 		template <class T> Value of();
 
 	} // namespace schema
@@ -192,13 +209,15 @@ namespace jw
 		template <class T, class Tuple, std::size_t... I>
 		friend Value detail::schema_from_array(const Tuple& fields, std::index_sequence<I...> indices);
 
+		friend Value detail::without_key(const Value& value, const char* key);
+
 	public:
 		Value(const Value&) = default;
 		Value(Value&&) noexcept = default;
 		Value& operator=(const Value&) = default;
 		Value& operator=(Value&&) noexcept = default;
 
-		// A standalone JSON null value.
+		// JSON null. Value() and Value::null() are the same.
 		Value() : doc_(std::make_shared<Doc>()), root_(yyjson_mut_null(doc_->ptr))
 		{
 			if (root_ == nullptr) throw std::bad_alloc();
@@ -206,8 +225,10 @@ namespace jw
 			yyjson_mut_doc_set_root(doc_->ptr, root_);
 		}
 
+		// JSON null. Value() and Value::null() are the same.
 		static Value null() { return Value(); }
 
+		// Empty JSON object. jw::object() calls this.
 		static Value object()
 		{
 			auto doc = std::make_shared<Doc>();
@@ -219,6 +240,7 @@ namespace jw
 			return Value(std::move(doc), root);
 		}
 
+		// Empty JSON array. jw::array() calls this.
 		static Value array()
 		{
 			auto doc = std::make_shared<Doc>();
@@ -230,6 +252,8 @@ namespace jw
 			return Value(std::move(doc), root);
 		}
 
+		// Parse text into a Value. flags defaults to e_read_flag::none.
+		// Use allow_comments, allow_trailing_commas, or allow_comments_and_trailing_commas. Throws parse_error.
 		static Value parse(const std::string& text, e_read_flag flags = e_read_flag::none)
 		{
 			yyjson_read_err err{};
@@ -267,18 +291,25 @@ namespace jw
 			return Value(std::move(doc), root);
 		}
 
+		// True when this value is JSON null.
 		bool is_null() const { return yyjson_mut_is_null(root_); }
 
+		// True when this value is a JSON object.
 		bool is_object() const { return yyjson_mut_is_obj(root_); }
 
+		// True when this value is a JSON array.
 		bool is_array() const { return yyjson_mut_is_arr(root_); }
 
+		// True when this value is a JSON string.
 		bool is_string() const { return yyjson_mut_is_str(root_); }
 
+		// True when this value is a JSON number, integer or floating point.
 		bool is_number() const { return yyjson_mut_is_num(root_); }
 
+		// True when this value is a JSON boolean.
 		bool is_bool() const { return yyjson_mut_is_bool(root_); }
 
+		// Member count of an object, element count of an array, otherwise 0.
 		std::size_t size() const
 		{
 			if (is_object()) return yyjson_mut_obj_size(root_);
@@ -288,6 +319,7 @@ namespace jw
 			return 0;
 		}
 
+		// True when this object contains key. False for a missing key or when this value is not an object.
 		bool has_key(const std::string& key) const
 		{
 			if (!is_object()) return false;
@@ -295,6 +327,7 @@ namespace jw
 			return yyjson_mut_obj_get(root_, key.c_str()) != nullptr;
 		}
 
+		// Object member. Throws jw::error when this value is not an object, and missing_key when key is absent.
 		Value operator[](const std::string& key) const
 		{
 			require(is_object(), "operator[] requires a JSON object");
@@ -306,6 +339,7 @@ namespace jw
 			return Value(doc_, item);
 		}
 
+		// Array element. Throws jw::error when this value is not an array, and std::out_of_range when index is past the end.
 		Value operator[](std::size_t index) const
 		{
 			require(is_array(), "operator[] requires a JSON array");
@@ -317,8 +351,7 @@ namespace jw
 			return Value(doc_, item);
 		}
 
-		// Insert or replace an object member.
-		// An empty std::optional removes the key.
+		// Insert or replace key. An empty std::optional removes the key. Returns *this so calls can chain.
 		template <class T> Value& set(const std::string& key, const T& value)
 		{
 			require(is_object(), "set() requires a JSON object");
@@ -349,7 +382,7 @@ namespace jw
 			return *this;
 		}
 
-		// Convenient support for C strings and string literals.
+		// String literal overload. A null const char* writes JSON null.
 		Value& set(const std::string& key, const char* value)
 		{
 			if (value == nullptr) return set(key, nullptr);
@@ -357,7 +390,7 @@ namespace jw
 			return set(key, std::string(value));
 		}
 
-		// Append an item to an array.
+		// Append an element. Returns *this so calls can chain. Throws jw::error when this value is not an array.
 		template <class T> Value& push(const T& value)
 		{
 			require(is_array(), "push() requires a JSON array");
@@ -370,7 +403,7 @@ namespace jw
 			return *this;
 		}
 
-		// Read an array item as a typed value.
+		// Read array element index as T. Throws std::out_of_range when index is past the end, and jw::error when this value is not an array.
 		template <class T> T at(std::size_t index) const
 		{
 			require(is_array(), "at() requires a JSON array");
@@ -383,8 +416,8 @@ namespace jw
 			return from_json<T>(view);
 		}
 
-		// Read an object member as a typed value.
-		// std::optional<T> is nullopt when the key is missing or the value is null.
+		// Read object member key as T. std::optional<U> is nullopt when the key is missing or the value is null.
+		// A missing key for any other T throws missing_key. A present value of the wrong type throws.
 		template <class T> T get(const std::string& key) const
 		{
 			require(is_object(), "get(key) requires a JSON object");
@@ -401,7 +434,7 @@ namespace jw
 			return from_json<T>(view);
 		}
 
-		// nullopt only when the key is missing. A present value is decoded as T.
+		// nullopt only when key is missing. A present null or a wrong type still throws.
 		template <class T> std::optional<T> try_get(const std::string& key) const
 		{
 			require(is_object(), "try_get(key) requires a JSON object");
@@ -414,9 +447,10 @@ namespace jw
 			return from_json<T>(view);
 		}
 
-		// Convert this value to a C++ type.
+		// Decode this value as T. Same as jw::from_json<T>(value).
 		template <class T> T get() const { return from_json<T>(*this); }
 
+		// Copy a JSON array into a C array of length N. Throws type_error when the length differs.
 		template <class T, std::size_t N> void read_to(T (&destination)[N]) const
 		{
 			if (!is_array() || size() != N) throw type_error("Expected JSON array of the requested length");
@@ -424,10 +458,13 @@ namespace jw
 			for (std::size_t i = 0; i < N; ++i) destination[i] = at<T>(i);
 		}
 
+		// Underlying yyjson_mut_val*. Do not free it.
 		[[nodiscard]] yyjson_mut_val* mut_val() const noexcept { return root_; }
 
+		// Underlying yyjson_mut_doc* owned by this value. Do not free it.
 		[[nodiscard]] yyjson_mut_doc* mut_doc() const noexcept { return doc_ ? doc_->ptr : nullptr; }
 
+		// Serialize with e_write_flag: compact, pretty (4 spaces), or pretty_two_spaces.
 		[[nodiscard]] std::string dump(e_write_flag flags) const
 		{
 			size_t length = 0;
@@ -449,6 +486,7 @@ namespace jw
 			}
 		}
 
+		// Serialize this value. pretty == false is compact; true is 4-space pretty print.
 		[[nodiscard]] std::string dump(bool pretty = false) const
 		{
 			return dump(pretty ? e_write_flag::pretty : e_write_flag::compact);
@@ -459,6 +497,8 @@ namespace jw
 	// Converter declarations and built-in conversions
 	// ============================================================
 
+	// Specialize in namespace jw for a type the macros do not cover.
+	// encode builds JSON, decode reads it, override_decode applies a partial update, and schema() feeds schema::of<T>().
 	template <class T, class Enable> struct Converter
 	{
 		static_assert(!std::is_same_v<T, T>,
@@ -515,6 +555,7 @@ namespace jw
 			bool required = true;
 		};
 
+		// {"type": "string"}
 		inline Value string()
 		{
 			Value result = Value::object();
@@ -522,6 +563,7 @@ namespace jw
 			return result;
 		}
 
+		// {"type": "boolean"}
 		inline Value boolean()
 		{
 			Value result = Value::object();
@@ -529,6 +571,7 @@ namespace jw
 			return result;
 		}
 
+		// {"type": "integer"}
 		inline Value integer()
 		{
 			Value result = Value::object();
@@ -536,6 +579,7 @@ namespace jw
 			return result;
 		}
 
+		// {"type": "number"}
 		inline Value number()
 		{
 			Value result = Value::object();
@@ -543,6 +587,7 @@ namespace jw
 			return result;
 		}
 
+		// {"type": "null"}
 		inline Value null()
 		{
 			Value result = Value::object();
@@ -550,8 +595,10 @@ namespace jw
 			return result;
 		}
 
+		// {} Accepts any JSON value.
 		inline Value any() { return Value::object(); }
 
+		// {"type":"array","items":items}. Pass min_length and max_length to add minItems and maxItems.
 		inline Value array(const Value& items,
 			std::optional<std::size_t> min_length = std::nullopt,
 			std::optional<std::size_t> max_length = std::nullopt)
@@ -567,6 +614,7 @@ namespace jw
 			return result;
 		}
 
+		// {"type":"object","additionalProperties":value_schema}
 		inline Value map(const Value& value_schema)
 		{
 			Value result = Value::object();
@@ -575,8 +623,11 @@ namespace jw
 			return result;
 		}
 
+		// A property for schema::object. The name is listed in required.
 		inline field required(const char* name, Value schema) { return field{name, std::move(schema), true}; }
 
+		// A property for schema::object. The name is left out of required.
+		// It does not allow null; wrap the field schema in nullable for that.
 		inline field optional(const char* name, Value schema) { return field{name, std::move(schema), false}; }
 
 	} // namespace schema
@@ -628,10 +679,13 @@ namespace jw
 	namespace schema
 	{
 
+		// {"type":"object","properties":{...}}, plus required when any field is required.
 		inline Value object(std::initializer_list<field> fields) { return detail::object_schema(fields); }
 
+		// {"type":"string","enum":[names]}
 		inline Value enumeration(std::initializer_list<const char*> names) { return detail::string_enum(names); }
 
+		// {"anyOf":[...]}
 		inline Value any_of(std::initializer_list<Value> branches)
 		{
 			Value options = Value::array();
@@ -641,6 +695,7 @@ namespace jw
 			return detail::keyword_schema("anyOf", std::move(options));
 		}
 
+		// {"oneOf":[...]}
 		inline Value one_of(std::initializer_list<Value> branches)
 		{
 			Value options = Value::array();
@@ -650,6 +705,7 @@ namespace jw
 			return detail::keyword_schema("oneOf", std::move(options));
 		}
 
+		// {"allOf":[...]}
 		inline Value all_of(std::initializer_list<Value> branches)
 		{
 			Value options = Value::array();
@@ -659,8 +715,11 @@ namespace jw
 			return detail::keyword_schema("allOf", std::move(options));
 		}
 
+		// anyOf of that schema and {"type":"null"}.
 		inline Value nullable(const Value& schema) { return any_of({schema, null()}); }
 
+		// {"$ref":"#/$defs/name"}. ~ and / in name are escaped.
+		// origin prepends a document URI: ref("Node", "tree.json") is tree.json#/$defs/Node.
 		inline Value ref(const char* name, const char* origin = nullptr)
 		{
 			std::string escaped;
@@ -681,6 +740,7 @@ namespace jw
 			return result;
 		}
 
+		// The schema plus $defs built from the name/schema pairs. An empty list returns schema unchanged.
 		inline Value defs(Value schema, std::initializer_list<std::pair<const char*, Value>> definitions)
 		{
 			if (definitions.size() == 0) return schema;
@@ -719,6 +779,8 @@ namespace jw
 			return std::string(yyjson_mut_get_str(value.root_), yyjson_mut_get_len(value.root_));
 		}
 
+		static void override_decode(std::string& data, const Value& value) { data = decode(value); }
+
 		static Value schema() { return schema::string(); }
 	};
 
@@ -755,6 +817,8 @@ namespace jw
 
 			return yyjson_mut_get_bool(value.root_);
 		}
+
+		static void override_decode(bool& data, const Value& value) { data = decode(value); }
 
 		static Value schema() { return schema::boolean(); }
 	};
@@ -841,6 +905,8 @@ namespace jw
 			return static_cast<T>(n);
 		}
 
+		static void override_decode(T& data, const Value& value) { data = decode(value); }
+
 		static Value schema() { return schema::integer(); }
 	};
 
@@ -876,6 +942,8 @@ namespace jw
 			return static_cast<T>(n);
 		}
 
+		static void override_decode(T& data, const Value& value) { data = decode(value); }
+
 		static Value schema() { return schema::number(); }
 	};
 
@@ -891,6 +959,8 @@ namespace jw
 			return nullptr;
 		}
 
+		static void override_decode(std::nullptr_t& data, const Value& value) { data = decode(value); }
+
 		static Value schema() { return schema::null(); }
 	};
 
@@ -900,6 +970,8 @@ namespace jw
 		static Value encode(const Value& value) { return value; }
 
 		static Value decode(const Value& value) { return value; }
+
+		static void override_decode(Value& data, const Value& value) { data = decode(value); }
 
 		// Any JSON instance.
 		static Value schema() { return schema::any(); }
@@ -929,6 +1001,51 @@ namespace jw
 			return result;
 		}
 
+		// Null removes the element at that original index. A null past the original
+		// end is ignored. Indexes refer to positions from before those removals.
+		static void override_decode(std::vector<T>& data, const Value& value)
+		{
+			if (detail::take_array_replace(data, value)) return;
+
+			if (!value.is_array()) throw type_error("Expected JSON array");
+
+			const std::size_t original = data.size();
+			std::vector<std::size_t> erase_at;
+
+			for (std::size_t index = 0; index < value.size(); ++index)
+			{
+				const Value item = value[index];
+
+				if (item.is_null())
+				{
+					if (index < original) erase_at.push_back(index);
+					continue;
+				}
+
+				if (index < original)
+				{
+					if constexpr (std::is_same_v<T, bool>)
+					{
+						const bool decoded = from_json<bool>(item);
+						data[index] = decoded;
+					}
+					else
+					{
+						override_from_json(data[index], item);
+					}
+				}
+				else
+				{
+					data.push_back(from_json<T>(item));
+				}
+			}
+
+			for (std::size_t index = erase_at.size(); index > 0; --index)
+			{
+				data.erase(data.begin() + static_cast<std::ptrdiff_t>(erase_at[index - 1]));
+			}
+		}
+
 		static Value schema() { return schema::array(detail::schema_of<T>()); }
 	};
 
@@ -948,6 +1065,23 @@ namespace jw
 			if (value.is_null()) return std::nullopt;
 
 			return from_json<T>(value);
+		}
+
+		static void override_decode(std::optional<T>& data, const Value& value)
+		{
+			if (value.is_null())
+			{
+				data = std::nullopt;
+				return;
+			}
+
+			if (!data.has_value())
+			{
+				data = from_json<T>(value);
+				return;
+			}
+
+			override_from_json(*data, value);
 		}
 
 		static Value schema() { return schema::nullable(detail::schema_of<T>()); }
@@ -987,6 +1121,28 @@ namespace jw
 			return result;
 		}
 
+		static void override_decode(std::map<K, V>& data, const Value& value)
+		{
+			if (!value.is_object()) throw type_error("Expected JSON object");
+
+			if (detail::take_object_replace(data, value)) return;
+
+			value.for_each_member([&](Value key, Value item) {
+				K decoded = from_json<K>(key);
+
+				if (item.is_null())
+				{
+					data.erase(decoded);
+					return;
+				}
+
+				auto found = data.find(decoded);
+
+				if (found == data.end()) data.emplace(std::move(decoded), from_json<V>(item));
+				else override_from_json(found->second, item);
+			});
+		}
+
 		static Value schema() { return schema::map(detail::schema_of<V>()); }
 	};
 
@@ -1009,6 +1165,32 @@ namespace jw
 			result.reserve(value.size());
 			value.for_each_member([&](Value key, Value item) { result.emplace_back(from_json<K>(key), from_json<V>(item)); });
 			return result;
+		}
+
+		static void override_decode(std::vector<std::pair<K, V>>& data, const Value& value)
+		{
+			if (!value.is_object()) throw type_error("Expected JSON object");
+
+			if (detail::take_object_replace(data, value)) return;
+
+			value.for_each_member([&](Value key, Value item) {
+				K decoded = from_json<K>(key);
+				auto found = data.begin();
+
+				for (; found != data.end(); ++found)
+				{
+					if (found->first == decoded) break;
+				}
+
+				if (item.is_null())
+				{
+					if (found != data.end()) data.erase(found);
+					return;
+				}
+
+				if (found == data.end()) data.emplace_back(std::move(decoded), from_json<V>(item));
+				else override_from_json(found->second, item);
+			});
 		}
 
 		static Value schema() { return schema::map(detail::schema_of<V>()); }
@@ -1036,6 +1218,23 @@ namespace jw
 			return result;
 		}
 
+		static void override_decode(std::array<T, N>& data, const Value& value)
+		{
+			if (detail::take_array_replace(data, value)) return;
+
+			if (!value.is_array()) throw type_error("Expected JSON array");
+
+			if (value.size() > N) throw type_error("Expected JSON array of the requested length");
+
+			for (std::size_t index = 0; index < value.size(); ++index)
+			{
+				const Value item = value[index];
+
+				if (item.is_null()) data[index] = from_json<T>(item);
+				else override_from_json(data[index], item);
+			}
+		}
+
 		static Value schema() { return schema::array(detail::schema_of<T>(), N, N); }
 	};
 
@@ -1058,22 +1257,101 @@ namespace jw
 	// Generic conversion entry points
 	// ============================================================
 
+	// Encode a C++ value. Built-ins include string, bool, numbers, nullptr, optional, vector, array, C array, map, and vector of pairs.
+	// Registered types and Converter<T> work too.
 	template <class T> Value to_value(const T& value)
 	{
 		if constexpr (std::is_array_v<T>) return Converter<T>::encode(value);
 		else return Converter<std::decay_t<T>>::encode(value);
 	}
 
+	// Decode value as T. Read a C array with read_to. Throws type_error, missing_key, or std::out_of_range.
 	template <class T> T from_json(const Value& value) { return Converter<T>::decode(value); }
 
+	namespace detail
+	{
+
+		inline Value without_key(const Value& value, const char* key)
+		{
+			Value result = Value::object();
+
+			value.for_each_member([&](Value member_key, Value item) {
+				const std::string name = from_json<std::string>(member_key);
+
+				if (name != key) result.set(name, item);
+			});
+
+			return result;
+		}
+
+		inline bool requests_replace(const Value& value)
+		{
+			if (!value.is_object() || !value.has_key("$replace")) return false;
+
+			const Value flag = value["$replace"];
+
+			if (!flag.is_bool() || !flag.get<bool>()) throw type_error("$replace must be true");
+
+			return true;
+		}
+
+		template <class T> bool take_object_replace(T& data, const Value& value)
+		{
+			if (!requests_replace(value)) return false;
+
+			data = from_json<T>(without_key(value, "$replace"));
+			return true;
+		}
+
+		template <class T> bool take_array_replace(T& data, const Value& value)
+		{
+			if (!value.is_object()) return false;
+
+			if (!requests_replace(value)) throw type_error("Expected JSON array");
+
+			if (!value.has_key("$value")) throw missing_key("Missing JSON key: $value");
+
+			data = from_json<T>(value["$value"]);
+			return true;
+		}
+
+		template <class T, class = void> struct converter_has_override_decode : std::false_type
+		{
+		};
+
+		template <class T>
+		struct converter_has_override_decode<T,
+			std::void_t<decltype(Converter<T>::override_decode(std::declval<T&>(), std::declval<const Value&>()))>>
+			: std::true_type
+		{
+		};
+
+	} // namespace detail
+
+	// Update data from the fields or elements that are present. Omitted ones stay.
+	// A new key, a new vector element, $replace, or a changed variant alternative is read with from_json.
+	template <class T> void override_from_json(T& data, const Value& value)
+	{
+		static_assert(detail::converter_has_override_decode<T>::value,
+			"No jw::Converter<T>::override_decode. Custom converters must implement override_decode.");
+
+		Converter<T>::override_decode(data, value);
+	}
+
+	// Empty JSON object. Same as Value::object(). Chain set() to add members.
 	inline Value object() { return Value::object(); }
 
+	// Empty JSON array. Same as Value::array(). Chain push() to append items.
 	inline Value array() { return Value::array(); }
 
+	// Parse text into a Value. flags defaults to e_read_flag::none.
+	// Use allow_comments, allow_trailing_commas, or allow_comments_and_trailing_commas. Throws parse_error.
 	inline Value parse(const std::string& text, e_read_flag flags = e_read_flag::none) { return Value::parse(text, flags); }
 
+	// Serialize value. pretty == false is compact; true is 4-space pretty print. Same as value.dump(pretty).
 	inline std::string stringify(const Value& value, bool pretty = false) { return value.dump(pretty); }
 
+	// Serialize with e_write_flag: compact, pretty (4 spaces), or pretty_two_spaces.
 	inline std::string stringify(const Value& value, e_write_flag flags) { return value.dump(flags); }
 
 	// ============================================================
@@ -1147,6 +1425,22 @@ namespace jw
 		return result;
 	}
 
+	// Update only the registered fields that are present.
+	template <class T, class Tuple, std::size_t... I>
+	void override_struct_fields(T& result, const Value& value, const Tuple& fields, std::index_sequence<I...> /* indices */)
+	{
+		if (!value.is_object()) throw type_error("Expected JSON object for registered struct");
+
+		if (detail::take_object_replace(result, value)) return;
+
+		(([&] {
+			if (!value.has_key(std::get<I>(fields).first)) return;
+
+			override_from_json(result.*(std::get<I>(fields).second), value[std::get<I>(fields).first]);
+		}()),
+			...);
+	}
+
 	// Registered struct converter.
 	template <class T> struct Converter<T, std::enable_if_t<has_struct_traits<T>::value>>
 	{
@@ -1165,6 +1459,13 @@ namespace jw
 			constexpr std::size_t count = std::tuple_size_v<decltype(StructTraits<T>::fields())>;
 
 			return decode_struct_fields<T>(value, StructTraits<T>::fields(), std::make_index_sequence<count>{});
+		}
+
+		static void override_decode(T& data, const Value& value)
+		{
+			constexpr std::size_t count = std::tuple_size_v<decltype(StructTraits<T>::fields())>;
+
+			override_struct_fields(data, value, StructTraits<T>::fields(), std::make_index_sequence<count>{});
 		}
 
 		static Value schema()
@@ -1236,6 +1537,37 @@ namespace jw
 		return result;
 	}
 
+	// Update provided positions. A shorter patch keeps the tail. Null is decoded with from_json.
+	template <class T, class Tuple, std::size_t... I>
+	void override_array_fields(T& result, const Value& value, const Tuple& fields, std::index_sequence<I...> /* indices */)
+	{
+		if (detail::take_array_replace(result, value)) return;
+
+		if (!value.is_array()) throw type_error("Expected JSON array for registered tuple");
+
+		constexpr std::size_t count = sizeof...(I);
+
+		if (value.size() > count) throw type_error("JSON array length is outside the registered range");
+
+		std::size_t index = 0;
+
+		(([&] {
+			using Field = std::remove_cv_t<
+				std::remove_reference_t<decltype(result.*(std::get<I>(fields).second))>>;
+
+			if (index < value.size())
+			{
+				const Value item = value[index];
+
+				if (item.is_null()) result.*(std::get<I>(fields).second) = from_json<Field>(item);
+				else override_from_json(result.*(std::get<I>(fields).second), item);
+			}
+
+			++index;
+		}()),
+			...);
+	}
+
 	// Registered tuple converter.
 	template <class T> struct Converter<T, std::enable_if_t<has_array_traits<T>::value>>
 	{
@@ -1254,6 +1586,13 @@ namespace jw
 			constexpr std::size_t count = std::tuple_size_v<decltype(ArrayTraits<T>::fields())>;
 
 			return decode_array_fields<T>(value, ArrayTraits<T>::fields(), std::make_index_sequence<count>{});
+		}
+
+		static void override_decode(T& data, const Value& value)
+		{
+			constexpr std::size_t count = std::tuple_size_v<decltype(ArrayTraits<T>::fields())>;
+
+			override_array_fields(data, value, ArrayTraits<T>::fields(), std::make_index_sequence<count>{});
 		}
 
 		static Value schema()
@@ -1291,6 +1630,8 @@ namespace jw
 
 			throw type_error("Unknown enum name");
 		}
+
+		static void override_decode(T& data, const Value& value) { data = decode(value); }
 
 		static Value schema()
 		{
@@ -1433,6 +1774,57 @@ namespace jw
 			if (value.size() != 1) throw type_error("Expected a single-key JSON object for variant");
 
 			return detail::decode_variant_key<T, 0>(value);
+		}
+
+		static void override_decode(T& data, const Value& value)
+		{
+			if (!value.is_object()) throw type_error("Expected JSON object for variant");
+
+			if (detail::take_object_replace(data, value)) return;
+
+			if (data.valueless_by_exception())
+			{
+				data = from_json<T>(value);
+				return;
+			}
+
+			if constexpr (variant_has_tag<T>::value)
+			{
+				const char* tag_name = VariantTraits<T>::tag();
+
+				if (value.has_key(tag_name))
+				{
+					const std::string tag = value.get<std::string>(tag_name);
+
+					if (tag != alternative_names[data.index()])
+					{
+						data = from_json<T>(value);
+						return;
+					}
+				}
+
+				variant_type& base = data;
+				std::visit([&](auto& alternative) { override_from_json(alternative, value); }, base);
+				return;
+			}
+
+			if (value.size() != 1) throw type_error("Expected a single-key JSON object for variant");
+
+			std::string key_name;
+			Value payload;
+			value.for_each_member([&](Value key, Value item) {
+				key_name = from_json<std::string>(key);
+				payload = item;
+			});
+
+			if (key_name == alternative_names[data.index()])
+			{
+				variant_type& base = data;
+				std::visit([&](auto& alternative) { override_from_json(alternative, payload); }, base);
+				return;
+			}
+
+			data = from_json<T>(value);
 		}
 
 		static Value schema()
@@ -1782,6 +2174,8 @@ namespace jw
 	namespace schema
 	{
 
+		// Draft 2020-12 schema of a registered type, or of a Converter<T> that defines schema().
+		// Only the outermost call sets $schema. Call of<U>() from inside Converter<T>::schema() for another type.
 		template <class T> Value of()
 		{
 			using Type = std::conditional_t<std::is_array_v<std::remove_reference_t<T>>,
@@ -1815,33 +2209,103 @@ namespace jw
 
 } // namespace jw
 
-// ============================================================
-// JW_JSON_OBJECT macro (up to 8 fields)
-// Invoke at global namespace scope.
-// ============================================================
-
 #define JW_DETAIL_FIELD(TYPE, FIELD) std::make_pair(#FIELD, &TYPE::FIELD)
 
-#define JW_DETAIL_FIELDS_1(T, a) JW_DETAIL_FIELD(T, a)
+#define JW_DETAIL_FIELDS_1(T, a)		 JW_DETAIL_FIELD(T, a)
+#define JW_DETAIL_FIELDS_2(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_1(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_3(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_2(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_4(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_3(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_5(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_4(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_6(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_5(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_7(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_6(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_8(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_7(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_9(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_8(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_10(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_9(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_11(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_10(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_12(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_11(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_13(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_12(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_14(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_13(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_15(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_14(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_16(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_15(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_17(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_16(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_18(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_17(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_19(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_18(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_20(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_19(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_21(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_20(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_22(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_21(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_23(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_22(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_24(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_23(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_25(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_24(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_26(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_25(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_27(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_26(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_28(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_27(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_29(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_28(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_30(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_29(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_31(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_30(T, __VA_ARGS__)
+#define JW_DETAIL_FIELDS_32(T, a, ...)	 JW_DETAIL_FIELD(T, a), JW_DETAIL_FIELDS_31(T, __VA_ARGS__)
 
-#define JW_DETAIL_FIELDS_2(T, a, b) JW_DETAIL_FIELDS_1(T, a), JW_DETAIL_FIELD(T, b)
-
-#define JW_DETAIL_FIELDS_3(T, a, b, c) JW_DETAIL_FIELDS_2(T, a, b), JW_DETAIL_FIELD(T, c)
-
-#define JW_DETAIL_FIELDS_4(T, a, b, c, d) JW_DETAIL_FIELDS_3(T, a, b, c), JW_DETAIL_FIELD(T, d)
-
-#define JW_DETAIL_FIELDS_5(T, a, b, c, d, e) JW_DETAIL_FIELDS_4(T, a, b, c, d), JW_DETAIL_FIELD(T, e)
-
-#define JW_DETAIL_FIELDS_6(T, a, b, c, d, e, f) JW_DETAIL_FIELDS_5(T, a, b, c, d, e), JW_DETAIL_FIELD(T, f)
-
-#define JW_DETAIL_FIELDS_7(T, a, b, c, d, e, f, g) JW_DETAIL_FIELDS_6(T, a, b, c, d, e, f), JW_DETAIL_FIELD(T, g)
-
-#define JW_DETAIL_FIELDS_8(T, a, b, c, d, e, f, g, h) JW_DETAIL_FIELDS_7(T, a, b, c, d, e, f, g), JW_DETAIL_FIELD(T, h)
-
-#define JW_DETAIL_GET_MACRO(_1, _2, _3, _4, _5, _6, _7, _8, NAME, ...) NAME
+#define JW_DETAIL_GET_MACRO(_1, \
+	_2,                         \
+	_3,                         \
+	_4,                         \
+	_5,                         \
+	_6,                         \
+	_7,                         \
+	_8,                         \
+	_9,                         \
+	_10,                        \
+	_11,                        \
+	_12,                        \
+	_13,                        \
+	_14,                        \
+	_15,                        \
+	_16,                        \
+	_17,                        \
+	_18,                        \
+	_19,                        \
+	_20,                        \
+	_21,                        \
+	_22,                        \
+	_23,                        \
+	_24,                        \
+	_25,                        \
+	_26,                        \
+	_27,                        \
+	_28,                        \
+	_29,                        \
+	_30,                        \
+	_31,                        \
+	_32,                        \
+	NAME,                       \
+	...)                        \
+	NAME
 
 #define JW_DETAIL_FIELDS(T, ...)     \
 	JW_DETAIL_GET_MACRO(__VA_ARGS__, \
+		JW_DETAIL_FIELDS_32,         \
+		JW_DETAIL_FIELDS_31,         \
+		JW_DETAIL_FIELDS_30,         \
+		JW_DETAIL_FIELDS_29,         \
+		JW_DETAIL_FIELDS_28,         \
+		JW_DETAIL_FIELDS_27,         \
+		JW_DETAIL_FIELDS_26,         \
+		JW_DETAIL_FIELDS_25,         \
+		JW_DETAIL_FIELDS_24,         \
+		JW_DETAIL_FIELDS_23,         \
+		JW_DETAIL_FIELDS_22,         \
+		JW_DETAIL_FIELDS_21,         \
+		JW_DETAIL_FIELDS_20,         \
+		JW_DETAIL_FIELDS_19,         \
+		JW_DETAIL_FIELDS_18,         \
+		JW_DETAIL_FIELDS_17,         \
+		JW_DETAIL_FIELDS_16,         \
+		JW_DETAIL_FIELDS_15,         \
+		JW_DETAIL_FIELDS_14,         \
+		JW_DETAIL_FIELDS_13,         \
+		JW_DETAIL_FIELDS_12,         \
+		JW_DETAIL_FIELDS_11,         \
+		JW_DETAIL_FIELDS_10,         \
+		JW_DETAIL_FIELDS_9,          \
 		JW_DETAIL_FIELDS_8,          \
 		JW_DETAIL_FIELDS_7,          \
 		JW_DETAIL_FIELDS_6,          \
@@ -1852,6 +2316,8 @@ namespace jw
 		JW_DETAIL_FIELDS_1,          \
 		extra)(T, __VA_ARGS__)
 
+// Register Type fields as a JSON object, in this order, up to 32. Call at global scope.
+// A non-optional field is required. An empty std::optional is omitted on write and reads as nullopt.
 #define JW_JSON_OBJECT(TYPE, ...)                                                                           \
 	namespace jw                                                                                            \
 	{                                                                                                       \
@@ -1862,13 +2328,8 @@ namespace jw
 		};                                                                                                  \
 	}
 
-// ============================================================
-// JW_JSON_ARRAY macro (up to 8 fields)
-// Invoke at global namespace scope.
-// Fields are a JSON tuple in this order. The minimum length
-// runs through the last field that is not std::optional.
-// ============================================================
-
+// Register Type fields as a JSON array tuple, in this order, up to 32. Call at global scope.
+// The minimum length runs through the last field that is not std::optional. A missing tail slot of an optional field is nullopt.
 #define JW_JSON_ARRAY(TYPE, ...)                                                                           \
 	namespace jw                                                                                           \
 	{                                                                                                      \
@@ -1879,14 +2340,43 @@ namespace jw
 		};                                                                                                 \
 	}
 
-// ============================================================
-// JW_JSON_OBJECT_DERIVED and JW_JSON_ARRAY_DERIVED
-// Invoke at global namespace scope.
-// (TYPE, BASE) or (TYPE, BASE, up to 8 own fields).
-// Field order is the base registration, then own fields.
-// ============================================================
-
-#define JW_DETAIL_DERIVED_SELECT(_1, _2, _3, _4, _5, _6, _7, _8, _9, _10, NAME, ...) NAME
+#define JW_DETAIL_DERIVED_SELECT(_1, \
+	_2,                              \
+	_3,                              \
+	_4,                              \
+	_5,                              \
+	_6,                              \
+	_7,                              \
+	_8,                              \
+	_9,                              \
+	_10,                             \
+	_11,                             \
+	_12,                             \
+	_13,                             \
+	_14,                             \
+	_15,                             \
+	_16,                             \
+	_17,                             \
+	_18,                             \
+	_19,                             \
+	_20,                             \
+	_21,                             \
+	_22,                             \
+	_23,                             \
+	_24,                             \
+	_25,                             \
+	_26,                             \
+	_27,                             \
+	_28,                             \
+	_29,                             \
+	_30,                             \
+	_31,                             \
+	_32,                             \
+	_33,                             \
+	_34,                             \
+	NAME,                            \
+	...)                             \
+	NAME
 
 #define JW_DETAIL_OBJECT_DERIVED(TYPE, BASE, FIELDS)                                                                       \
 	namespace jw                                                                                                           \
@@ -1909,17 +2399,42 @@ namespace jw
 		BASE,                                            \
 		std::tuple_cat(StructTraits<BASE>::fields(), std::make_tuple(JW_DETAIL_FIELDS(TYPE, __VA_ARGS__))))
 
-#define JW_JSON_OBJECT_DERIVED(...)        \
-	JW_DETAIL_DERIVED_SELECT(__VA_ARGS__,  \
-		JW_DETAIL_OBJECT_DERIVED_FIELDS,   \
-		JW_DETAIL_OBJECT_DERIVED_FIELDS,   \
-		JW_DETAIL_OBJECT_DERIVED_FIELDS,   \
-		JW_DETAIL_OBJECT_DERIVED_FIELDS,   \
-		JW_DETAIL_OBJECT_DERIVED_FIELDS,   \
-		JW_DETAIL_OBJECT_DERIVED_FIELDS,   \
-		JW_DETAIL_OBJECT_DERIVED_FIELDS,   \
-		JW_DETAIL_OBJECT_DERIVED_FIELDS,   \
-		JW_DETAIL_OBJECT_DERIVED_0,        \
+// Same object, with Base's fields first, then these fields. (Type, Base) alone appends no extra fields.
+#define JW_JSON_OBJECT_DERIVED(...)       \
+	JW_DETAIL_DERIVED_SELECT(__VA_ARGS__, \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_FIELDS,  \
+		JW_DETAIL_OBJECT_DERIVED_0,       \
 		extra)(__VA_ARGS__)
 
 #define JW_DETAIL_ARRAY_DERIVED(TYPE, BASE, FIELDS)                                                                    \
@@ -1943,6 +2458,7 @@ namespace jw
 		BASE,                                           \
 		std::tuple_cat(ArrayTraits<BASE>::fields(), std::make_tuple(JW_DETAIL_FIELDS(TYPE, __VA_ARGS__))))
 
+// Same tuple, with Base's positions first, then these positions. (Type, Base) alone appends no extra positions.
 #define JW_JSON_ARRAY_DERIVED(...)        \
 	JW_DETAIL_DERIVED_SELECT(__VA_ARGS__, \
 		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
@@ -1953,13 +2469,32 @@ namespace jw
 		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
 		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
 		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
+		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
+		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
+		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
+		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
+		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
+		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
+		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
+		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
+		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
+		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
+		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
+		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
+		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
+		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
+		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
+		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
+		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
+		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
+		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
+		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
+		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
+		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
+		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
+		JW_DETAIL_ARRAY_DERIVED_FIELDS,   \
 		JW_DETAIL_ARRAY_DERIVED_0,        \
 		extra)(__VA_ARGS__)
-
-// ============================================================
-// JW_JSON_ENUM macro (up to 32 enumerators)
-// Invoke at global namespace scope.
-// ============================================================
 
 #define JW_DETAIL_ENUM(TYPE, NAME)                     \
 	std::pair<TYPE, const char*> { TYPE::NAME, #NAME }
@@ -2069,6 +2604,7 @@ namespace jw
 		JW_DETAIL_ENUMS_1,          \
 		extra)(T, __VA_ARGS__)
 
+// Read and write Enum as a JSON string, using these enumerator names, up to 32. Call at global scope.
 #define JW_JSON_ENUM(TYPE, ...)                                                                        \
 	namespace jw                                                                                       \
 	{                                                                                                  \
@@ -2079,26 +2615,65 @@ namespace jw
 		};                                                                                             \
 	}
 
-// ============================================================
-// JW_JSON_VARIANT_TAG and JW_JSON_VARIANT_KEY (up to 8 names)
-// Invoke at global namespace scope.
-// The variant type is a using-alias, or a class that publicly
-// inherits std::variant and its constructors. A comma inside the
-// macro argument list would split std::variant<A, B>.
-// Names are JSON strings in alternative order.
-// ============================================================
-
-#define JW_DETAIL_VARIANT_NAMES_1(a)					  #a
-#define JW_DETAIL_VARIANT_NAMES_2(a, b)					  #a, #b
-#define JW_DETAIL_VARIANT_NAMES_3(a, b, c)				  #a, #b, #c
-#define JW_DETAIL_VARIANT_NAMES_4(a, b, c, d)			  #a, #b, #c, #d
-#define JW_DETAIL_VARIANT_NAMES_5(a, b, c, d, e)		  #a, #b, #c, #d, #e
-#define JW_DETAIL_VARIANT_NAMES_6(a, b, c, d, e, f)		  #a, #b, #c, #d, #e, #f
-#define JW_DETAIL_VARIANT_NAMES_7(a, b, c, d, e, f, g)	  #a, #b, #c, #d, #e, #f, #g
-#define JW_DETAIL_VARIANT_NAMES_8(a, b, c, d, e, f, g, h) #a, #b, #c, #d, #e, #f, #g, #h
+#define JW_DETAIL_VARIANT_NAMES_1(a)	   #a
+#define JW_DETAIL_VARIANT_NAMES_2(a, ...)  #a, JW_DETAIL_VARIANT_NAMES_1(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_3(a, ...)  #a, JW_DETAIL_VARIANT_NAMES_2(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_4(a, ...)  #a, JW_DETAIL_VARIANT_NAMES_3(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_5(a, ...)  #a, JW_DETAIL_VARIANT_NAMES_4(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_6(a, ...)  #a, JW_DETAIL_VARIANT_NAMES_5(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_7(a, ...)  #a, JW_DETAIL_VARIANT_NAMES_6(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_8(a, ...)  #a, JW_DETAIL_VARIANT_NAMES_7(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_9(a, ...)  #a, JW_DETAIL_VARIANT_NAMES_8(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_10(a, ...) #a, JW_DETAIL_VARIANT_NAMES_9(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_11(a, ...) #a, JW_DETAIL_VARIANT_NAMES_10(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_12(a, ...) #a, JW_DETAIL_VARIANT_NAMES_11(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_13(a, ...) #a, JW_DETAIL_VARIANT_NAMES_12(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_14(a, ...) #a, JW_DETAIL_VARIANT_NAMES_13(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_15(a, ...) #a, JW_DETAIL_VARIANT_NAMES_14(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_16(a, ...) #a, JW_DETAIL_VARIANT_NAMES_15(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_17(a, ...) #a, JW_DETAIL_VARIANT_NAMES_16(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_18(a, ...) #a, JW_DETAIL_VARIANT_NAMES_17(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_19(a, ...) #a, JW_DETAIL_VARIANT_NAMES_18(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_20(a, ...) #a, JW_DETAIL_VARIANT_NAMES_19(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_21(a, ...) #a, JW_DETAIL_VARIANT_NAMES_20(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_22(a, ...) #a, JW_DETAIL_VARIANT_NAMES_21(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_23(a, ...) #a, JW_DETAIL_VARIANT_NAMES_22(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_24(a, ...) #a, JW_DETAIL_VARIANT_NAMES_23(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_25(a, ...) #a, JW_DETAIL_VARIANT_NAMES_24(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_26(a, ...) #a, JW_DETAIL_VARIANT_NAMES_25(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_27(a, ...) #a, JW_DETAIL_VARIANT_NAMES_26(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_28(a, ...) #a, JW_DETAIL_VARIANT_NAMES_27(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_29(a, ...) #a, JW_DETAIL_VARIANT_NAMES_28(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_30(a, ...) #a, JW_DETAIL_VARIANT_NAMES_29(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_31(a, ...) #a, JW_DETAIL_VARIANT_NAMES_30(__VA_ARGS__)
+#define JW_DETAIL_VARIANT_NAMES_32(a, ...) #a, JW_DETAIL_VARIANT_NAMES_31(__VA_ARGS__)
 
 #define JW_DETAIL_VARIANT_NAMES(...) \
 	JW_DETAIL_GET_MACRO(__VA_ARGS__, \
+		JW_DETAIL_VARIANT_NAMES_32,  \
+		JW_DETAIL_VARIANT_NAMES_31,  \
+		JW_DETAIL_VARIANT_NAMES_30,  \
+		JW_DETAIL_VARIANT_NAMES_29,  \
+		JW_DETAIL_VARIANT_NAMES_28,  \
+		JW_DETAIL_VARIANT_NAMES_27,  \
+		JW_DETAIL_VARIANT_NAMES_26,  \
+		JW_DETAIL_VARIANT_NAMES_25,  \
+		JW_DETAIL_VARIANT_NAMES_24,  \
+		JW_DETAIL_VARIANT_NAMES_23,  \
+		JW_DETAIL_VARIANT_NAMES_22,  \
+		JW_DETAIL_VARIANT_NAMES_21,  \
+		JW_DETAIL_VARIANT_NAMES_20,  \
+		JW_DETAIL_VARIANT_NAMES_19,  \
+		JW_DETAIL_VARIANT_NAMES_18,  \
+		JW_DETAIL_VARIANT_NAMES_17,  \
+		JW_DETAIL_VARIANT_NAMES_16,  \
+		JW_DETAIL_VARIANT_NAMES_15,  \
+		JW_DETAIL_VARIANT_NAMES_14,  \
+		JW_DETAIL_VARIANT_NAMES_13,  \
+		JW_DETAIL_VARIANT_NAMES_12,  \
+		JW_DETAIL_VARIANT_NAMES_11,  \
+		JW_DETAIL_VARIANT_NAMES_10,  \
+		JW_DETAIL_VARIANT_NAMES_9,   \
 		JW_DETAIL_VARIANT_NAMES_8,   \
 		JW_DETAIL_VARIANT_NAMES_7,   \
 		JW_DETAIL_VARIANT_NAMES_6,   \
@@ -2109,10 +2684,47 @@ namespace jw
 		JW_DETAIL_VARIANT_NAMES_1,   \
 		extra)(__VA_ARGS__)
 
-#define JW_DETAIL_VARIANT_COUNT_I(_1, _2, _3, _4, _5, _6, _7, _8, N, ...) N
+#define JW_DETAIL_VARIANT_COUNT_I(_1, \
+	_2,                               \
+	_3,                               \
+	_4,                               \
+	_5,                               \
+	_6,                               \
+	_7,                               \
+	_8,                               \
+	_9,                               \
+	_10,                              \
+	_11,                              \
+	_12,                              \
+	_13,                              \
+	_14,                              \
+	_15,                              \
+	_16,                              \
+	_17,                              \
+	_18,                              \
+	_19,                              \
+	_20,                              \
+	_21,                              \
+	_22,                              \
+	_23,                              \
+	_24,                              \
+	_25,                              \
+	_26,                              \
+	_27,                              \
+	_28,                              \
+	_29,                              \
+	_30,                              \
+	_31,                              \
+	_32,                              \
+	N,                                \
+	...)                              \
+	N
 
-#define JW_DETAIL_VARIANT_COUNT(...) JW_DETAIL_VARIANT_COUNT_I(__VA_ARGS__, 8, 7, 6, 5, 4, 3, 2, 1, extra)
+#define JW_DETAIL_VARIANT_COUNT(...) \
+	JW_DETAIL_VARIANT_COUNT_I(__VA_ARGS__, 32, 31, 30, 29, 28, 27, 26, 25, 24, 23, 22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, extra)
 
+// std::variant selected by object field "tag". Names follow alternative order, up to 32. Call at global scope.
+// The type is a using-alias or a class that publicly inherits std::variant. A comma in that type splits the macro.
 #define JW_JSON_VARIANT_TAG(TYPE, FIELD, ...)                                                                               \
 	namespace jw                                                                                                            \
 	{                                                                                                                       \
@@ -2127,6 +2739,8 @@ namespace jw
 		};                                                                                                                  \
 	}
 
+// Same variant, selected by a single object key. Each name is that alternative's only key.
+// The type is a using-alias or a class that publicly inherits std::variant. A comma in that type splits the macro.
 #define JW_JSON_VARIANT_KEY(TYPE, ...)                                                                                      \
 	namespace jw                                                                                                            \
 	{                                                                                                                       \

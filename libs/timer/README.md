@@ -67,6 +67,16 @@ timer.sleep(std::chrono::milliseconds{500});
 tick->release(); // or let tick leave scope
 ```
 
+`executeOnceAt(period, callback)` uses the same deadline, then stops. After the callback returns, or if it throws, the task calls `release()` and is not scheduled again. A clock jump does not burst extra runs.
+
+`executeOnceAt` keeps the handle internally. `executeOnceAtEx(period, callback)` returns `std::unique_ptr<TaskHandle>`. Keep that pointer until the deadline; destroying it earlier cancels the task. After the single fire, `release()` detaches the handle, so destroying it later does nothing. Ignoring the return removes the callback immediately.
+
+```cpp
+timer.executeOnceAt(std::chrono::milliseconds{100}, [] {
+    // once, at t = 100 ms
+});
+```
+
 `std::this_thread::sleep_for` does not guarantee an exact wake-up. On Windows, the real rate oscillates around the requested period. If a callback lasts longer than its period, or if the clock passes several periods, the late deadlines fire in a burst.
 
 ## Destruction

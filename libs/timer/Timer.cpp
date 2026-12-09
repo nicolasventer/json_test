@@ -19,6 +19,24 @@ namespace
 		}
 		return period;
 	}
+
+	// Runs the callback once, then release(), including when the callback throws.
+	std::function<void(const Timer::TaskHandle&)> runOnce(std::function<void(const Timer::TaskHandle&)> callback)
+	{
+		return [callback = std::move(callback)](const Timer::TaskHandle& handle)
+		{
+			struct Releaser
+			{
+				const Timer::TaskHandle& handle;
+				~Releaser() { handle.release(); }
+			} releaser{handle};
+
+			if (callback)
+			{
+				callback(handle);
+			}
+		};
+	}
 } // namespace
 
 Timer::TaskHandle::~TaskHandle() { release(); }
@@ -194,6 +212,42 @@ std::unique_ptr<Timer::TaskHandle> Timer::executeAtEx(std::chrono::milliseconds 
 std::unique_ptr<Timer::TaskHandle> Timer::executeAtEx(std::chrono::milliseconds period, std::function<void()> callback)
 {
 	return executeAtEx(period,
+		[callback = std::move(callback)](const TaskHandle&)
+		{
+			if (callback)
+			{
+				callback();
+			}
+		});
+}
+
+void Timer::executeOnceAt(std::chrono::milliseconds period, std::function<void(const TaskHandle&)> callback)
+{
+	// Fires through executeAt, then release() so the task does not repeat.
+	executeAt(period, runOnce(std::move(callback)));
+}
+
+void Timer::executeOnceAt(std::chrono::milliseconds period, std::function<void()> callback)
+{
+	executeOnceAt(period,
+		[callback = std::move(callback)](const TaskHandle&)
+		{
+			if (callback)
+			{
+				callback();
+			}
+		});
+}
+
+std::unique_ptr<Timer::TaskHandle> Timer::executeOnceAtEx(std::chrono::milliseconds period, std::function<void(const TaskHandle&)> callback)
+{
+	// Same one-shot as executeOnceAt. The caller owns the handle until it fires or is destroyed.
+	return executeAtEx(period, runOnce(std::move(callback)));
+}
+
+std::unique_ptr<Timer::TaskHandle> Timer::executeOnceAtEx(std::chrono::milliseconds period, std::function<void()> callback)
+{
+	return executeOnceAtEx(period,
 		[callback = std::move(callback)](const TaskHandle&)
 		{
 			if (callback)

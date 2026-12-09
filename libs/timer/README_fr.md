@@ -67,6 +67,16 @@ timer.sleep(std::chrono::milliseconds{500});
 tick->release(); // ou laisser tick sortir de portée
 ```
 
+`executeOnceAt(periode, callback)` reprend la même échéance, puis s'arrête. Après le retour de la callback, ou si elle lance une exception, la tâche appelle `release()` et n'est plus planifiée. Un saut d'horloge ne déclenche pas de rafale supplémentaire.
+
+`executeOnceAt` garde le handle en interne. `executeOnceAtEx(periode, callback)` renvoie `std::unique_ptr<TaskHandle>`. Conserver ce pointeur jusqu'à l'échéance ; le détruire plus tôt annule la tâche. Après l'unique exécution, `release()` détache le handle, donc le détruire ensuite ne fait rien. Ignorer le retour retire la callback tout de suite.
+
+```cpp
+timer.executeOnceAt(std::chrono::milliseconds{100}, [] {
+    // une fois, à t = 100 ms
+});
+```
+
 `std::this_thread::sleep_for` ne garantit pas un réveil exact. Sous Windows, la cadence réelle oscille autour de la période demandée. Si une callback dure plus longtemps que sa période, ou si l'horloge dépasse plusieurs périodes, les échéances en retard partent en rafale.
 
 ## Destruction

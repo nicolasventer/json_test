@@ -6,14 +6,14 @@
 #include <memory>
 #include <vector>
 
-// Schedules repeating callbacks. Time is either virtual (advanced by sleep) or real (the steady clock).
+// Schedules callbacks. Time is either virtual (advanced by sleep) or real (the steady clock).
 // Tasks fire from sleep. Not copyable or movable.
 // Destroying a TaskHandle cancels its task.
 class Timer
 {
 public:
 	// Cancels its task when destroyed or when release() is called.
-	// executeAt keeps this internally; executeAtEx returns it to the caller.
+	// executeAt and executeOnceAt keep this internally; executeAtEx and executeOnceAtEx return it to the caller.
 	class TaskHandle
 	{
 	public:
@@ -69,6 +69,22 @@ public:
 	// The caller owns the handle. The task lives until that handle is destroyed.
 	// Ignoring the return value destroys the temporary at the end of the statement, which removes the callback immediately.
 	[[nodiscard]] std::unique_ptr<TaskHandle> executeAtEx(std::chrono::milliseconds period, std::function<void()> callback);
+
+	// One-shot task owned by the timer. Due once at now() + period, then release().
+	// The callback can cancel through the handle.
+	// Periods of 0 or less become 1 ms.
+	void executeOnceAt(std::chrono::milliseconds period, std::function<void(const TaskHandle&)> callback);
+	// One-shot task owned by the timer. Due once at now() + period, then release().
+	// Periods of 0 or less become 1 ms.
+	void executeOnceAt(std::chrono::milliseconds period, std::function<void()> callback);
+
+	// The caller owns the handle. The task fires once at now() + period, then release().
+	// It also ends if the handle is destroyed before that.
+	// Ignoring the return value destroys the temporary at the end of the statement, which removes the callback immediately.
+	[[nodiscard]] std::unique_ptr<TaskHandle> executeOnceAtEx(std::chrono::milliseconds period, std::function<void(const TaskHandle&)> callback);
+	// The caller owns the handle. The task fires once at now() + period, then release().
+	// Ignoring the return value destroys the temporary at the end of the statement, which removes the callback immediately.
+	[[nodiscard]] std::unique_ptr<TaskHandle> executeOnceAtEx(std::chrono::milliseconds period, std::function<void()> callback);
 
 private:
 	enum class Mode

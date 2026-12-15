@@ -69,4 +69,4 @@ For an `enum`, either macro works. `ENUM_OSTREAM` leaves the prefix optional: `I
 
 For an `enum class`, either macro works, but the prefix is no longer optional. `ENUM_OSTREAM` expects `EStateStatus::INIT` and displays it. `ENUM_CLASS_OSTREAM` expects `INFO` and displays `INFO`.
 
-Place the macro just after the enum, in the same namespace. From 1 to 8 names; the order does not matter. A value absent from the list writes nothing.
+Place the macro just after the enum, in the same namespace. From 1 to 32 names; the order does not matter. A value absent from the list writes nothing.

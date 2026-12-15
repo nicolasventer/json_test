@@ -69,4 +69,4 @@ Pour un `enum`, les deux macros conviennent. `ENUM_OSTREAM` laisse le préfixe a
 
 Pour un `enum class`, les deux macros conviennent, mais le préfixe n'est plus au choix. `ENUM_OSTREAM` attend `EStateStatus::INIT` et l'affiche. `ENUM_CLASS_OSTREAM` attend `INFO` et affiche `INFO`.
 
-La macro se place juste après l'enum, dans le même espace de noms. De 1 à 8 noms ; l'ordre ne change rien. Une valeur absente de la liste n'écrit rien.
+La macro se place juste après l'enum, dans le même espace de noms. De 1 à 32 noms ; l'ordre ne change rien. Une valeur absente de la liste n'écrit rien.

@@ -1,8 +1,8 @@
-#include "console/console_main.hpp"
+#include "core/console/console_main.hpp"
 
-#include "IModuleWrapper.hpp"
-#include "utils/str.hpp"
-#include "utils/time.hpp"
+#include "core/gen/IModule.gen.hpp"
+#include "core/utils/str.hpp"
+#include "core/utils/time.hpp"
 
 #include <algorithm>
 #include <cctype>

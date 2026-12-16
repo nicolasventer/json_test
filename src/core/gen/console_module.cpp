@@ -1,8 +1,8 @@
-#include "console_module.hpp"
+#include "core/gen/console_module.hpp"
 
-#include "console_types.hpp"
+#include "core/gen/console_types.hpp"
 #include "jwrap/jwrap.hpp"
-#include "utils/time.hpp"
+#include "core/utils/time.hpp"
 
 #include <iomanip>
 #include <sstream>

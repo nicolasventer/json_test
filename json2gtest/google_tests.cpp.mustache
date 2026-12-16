@@ -1,9 +1,9 @@
-#include "IModuleWrapper.hpp"
+#include "core/gen/IModule.gen.hpp"
 #include "Timer.hpp"
-#include "config.hpp"
-#include "device_module_core.hpp"
-#include "test_module_wrapper.hpp"
-#include "utils.hpp"
+#include "core/config.hpp"
+#include "core/device_module_core.hpp"
+#include "test/gen/TestWrapperImpl.hpp"
+#include "test/utils/test_util.hpp"
 
 #include <gtest/gtest.h>
 

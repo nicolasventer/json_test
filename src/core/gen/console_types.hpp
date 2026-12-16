@@ -1,6 +1,6 @@
 #pragma once
 
-#include "IModuleWrapper.hpp"
+#include "core/gen/IModule.gen.hpp"
 #include "Timer.hpp"
 #include "jwrap/jwrap.hpp"
 

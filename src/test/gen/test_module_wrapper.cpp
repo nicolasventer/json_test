@@ -1,4 +1,4 @@
-#include "test_module_wrapper.hpp"
+#include "test/gen/TestWrapperImpl.hpp"
 
 TestModuleWrapper::TestModuleWrapper(IModuleCore& core, bool useVirtualTime)
     : core_(core), use_virtual_time_(useVirtualTime) {

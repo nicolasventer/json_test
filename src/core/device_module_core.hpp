@@ -1,8 +1,8 @@
 #pragma once
 
-#include "IModuleWrapper.hpp"
+#include "core/gen/IModule.gen.hpp"
 #include "Timer.hpp"
-#include "config.hpp"
+#include "core/config.hpp"
 
 #include <memory>
 

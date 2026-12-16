@@ -8,8 +8,8 @@
 #include <stdexcept>
 #include <string>
 
-inline constexpr const char JSON_TEST_CONSOLE_MESSAGES_PATH[] = "src/console_messages.json";
-inline constexpr const char JSON_TEST_CONFIG_PATH[] = "src/config.json";
+inline constexpr const char JSON_TEST_CONSOLE_MESSAGES_PATH[] = "src/core/console_messages.json";
+inline constexpr const char JSON_TEST_CONFIG_PATH[] = "src/core/config.json";
 
 inline void setProjectWorkingDirectory()
 {

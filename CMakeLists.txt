@@ -29,13 +29,13 @@ FetchContent_MakeAvailable(googletest)
 enable_testing()
 
 add_library(json_test
-  src/console/line_buffer.cpp
-  src/console/utils/console_input.cpp
-  src/console/console_main.cpp
-  src/gen/console_module.cpp
-  src/device_module_core.cpp
-  src/utils/time.cpp
-  src/utils/str.cpp
+  src/core/console/line_buffer.cpp
+  src/core/console/utils/console_input.cpp
+  src/core/console/console_main.cpp
+  src/core/gen/console_module.cpp
+  src/core/device_module_core.cpp
+  src/core/utils/time.cpp
+  src/core/utils/str.cpp
   libs/timer/Timer.cpp
   libs/jwrap/jwrap/yyjson/yyjson.c
 )
@@ -43,7 +43,6 @@ add_library(json_test
 target_include_directories(json_test
   PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/gen
     ${CMAKE_CURRENT_SOURCE_DIR}/libs/async_call
     ${CMAKE_CURRENT_SOURCE_DIR}/libs/variant_map
     ${CMAKE_CURRENT_SOURCE_DIR}/libs/timer
@@ -52,7 +51,7 @@ target_include_directories(json_test
 )
 
 add_executable(json_test_app
-  src/console/main.cpp
+  src/core/console/main.cpp
 )
 
 target_link_libraries(json_test_app
@@ -60,4 +59,4 @@ target_link_libraries(json_test_app
     json_test
 )
 
-add_subdirectory(tests)
+add_subdirectory(src/test)

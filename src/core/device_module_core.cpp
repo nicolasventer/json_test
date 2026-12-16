@@ -1,4 +1,4 @@
-#include "device_module_core.hpp"
+#include "core/device_module_core.hpp"
 
 DeviceModuleCore::DeviceModuleCore(const core::Config& config) : config_(config) {}
 

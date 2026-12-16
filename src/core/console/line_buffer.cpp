@@ -1,4 +1,4 @@
-#include "console/line_buffer.hpp"
+#include "core/console/line_buffer.hpp"
 
 #include <utility>
 

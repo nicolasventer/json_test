@@ -1,8 +1,8 @@
 #pragma once
 
-#include "console_module.hpp"
-#include "console_types.hpp"
-#include "device_module_core.hpp"
+#include "core/gen/console_module.hpp"
+#include "core/gen/console_types.hpp"
+#include "core/device_module_core.hpp"
 #include "jwrap/jwrap.hpp"
 
 #include <chrono>

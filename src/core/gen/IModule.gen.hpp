@@ -1,6 +1,6 @@
 #pragma once
 
-#include "types.hpp"
+#include "core/gen/types.hpp"
 
 class Timer;
 class IModuleCore;

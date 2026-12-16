@@ -1,10 +1,10 @@
-#include "config.hpp"
-#include "console/console_main.hpp"
-#include "console/utils/console_input.hpp"
-#include "console_module.hpp"
-#include "device_module_core.hpp"
+#include "core/config.hpp"
+#include "core/console/console_main.hpp"
+#include "core/console/utils/console_input.hpp"
+#include "core/gen/console_module.hpp"
+#include "core/device_module_core.hpp"
 #include "jwrap/jwrap.hpp"
-#include "utils/str.hpp"
+#include "core/utils/str.hpp"
 
 #include <chrono>
 #include <cstddef>

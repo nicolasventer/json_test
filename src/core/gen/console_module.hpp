@@ -1,8 +1,8 @@
 #pragma once
 
-#include "IModuleWrapper.hpp"
+#include "core/gen/IModule.gen.hpp"
 #include "Timer.hpp"
-#include "console/line_buffer.hpp"
+#include "core/console/line_buffer.hpp"
 
 class ConsoleModule : public IModuleWrapper {
  public:

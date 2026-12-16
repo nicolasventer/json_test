@@ -1208,7 +1208,7 @@ const DEFAULT_DEBUG_TEST = `TEST(DeviceModuleCore, SendsDefaultDebugMessage) {
 
 `;
 
-// Renders one suite to tests/gen.
+// Renders one suite to src/test/gen.
 // The default debug test stays on example1: it loads the file and is not a suite step.
 function writeSuite(root: string, jsonName: string, cppName: string, keepDebugTest: boolean): void {
 	const suite = asSuite(readJson(path.join(root, jsonName)));
@@ -1223,7 +1223,7 @@ function writeSuite(root: string, jsonName: string, cppName: string, keepDebugTe
 		content = content.slice(0, at) + DEFAULT_DEBUG_TEST + content.slice(at);
 	}
 	content = content.replace(/\r?\n/g, "\r\n");
-	fs.writeFileSync(path.join(root, "tests", "gen", cppName), content);
+	fs.writeFileSync(path.join(root, "src", "test", "gen", cppName), content);
 }
 
 if (import.meta.main) {

@@ -50,7 +50,7 @@ ctest --test-dir build -C Debug --output-on-failure
 On peut aussi lancer le binaire directement :
 
 ```powershell
-.\build\tests\Debug\json_test_tests.exe
+.\build\src\test\Debug\json_test_tests.exe
 ```
 
-Trois tests de `SuiteDispositif` (`DemarrageDuDispositif`, `MesureSousLeSeuil`, `SeuilDepasse`) doivent passer. `ArretDuDispositif` échoue volontairement : le traitement de la commande `STOP` est laissé inactif dans [`src/device_module_core.cpp`](src/device_module_core.cpp).
+Trois tests de `SuiteDispositif` (`DemarrageDuDispositif`, `MesureSousLeSeuil`, `SeuilDepasse`) doivent passer. `ArretDuDispositif` échoue volontairement : le traitement de la commande `STOP` est laissé inactif dans [`src/core/device_module_core.cpp`](src/core/device_module_core.cpp).

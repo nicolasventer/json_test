@@ -65,6 +65,14 @@ uint64_t from_can(const Data& data, size_t start_bit, double resolution = 1, dou
   return scaled << start_bit;
 }
 
+// Reads bit_count bits at start_bit, applies the same scale, and shifts them back.
+inline uint64_t masked_from_can(uint64_t word, size_t start_bit, size_t bit_count, double resolution = 1, double offset = 0) {
+  const uint64_t mask = bit_count >= 64 ? ~uint64_t{0} : (uint64_t{1} << bit_count) - 1;
+  const uint64_t raw = (word >> start_bit) & mask;
+  const auto scaled = static_cast<uint64_t>(static_cast<double>(raw) * resolution + offset);
+  return scaled << start_bit;
+}
+
 }  // namespace utils::test
 
 #define EXPECT_CONTAINS(...)                                                                 \

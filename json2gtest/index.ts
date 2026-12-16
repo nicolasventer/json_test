@@ -43,11 +43,10 @@ type TypeInfo = {
 
 type TypeCatalog = Record<string, TypeInfo>;
 
-type IdMap = Record<string, number>;
-
 export type FieldView = {
 	path: string;
 	value: string;
+	lhs: string;
 	isEnum: boolean;
 	operator: Operator;
 	epsilon: string;
@@ -68,10 +67,9 @@ type VectorView = {
 
 type CanView = {
 	topic_with_slash: string;
-	id_code_number: string;
-	id_code: string;
+	pgn: string;
 	data: string;
-	id_text: string;
+	pgn_text: string;
 	source_comment: string;
 };
 
@@ -123,6 +121,7 @@ type View = {
 	module_prefix: string;
 	use_virtual_time: boolean;
 	has_config_override: boolean;
+	has_can: boolean;
 	config_override_json: string;
 	tests: Array<{
 		method: string;
@@ -255,7 +254,7 @@ function eqOperator(value: any): Operator {
 
 // Reads a scalar leaf or a comparison operator.
 // The enum type comes from the logical path. ~= keeps its threshold.
-function readLeaf(fieldPath: string, value: any, enumFieldMap: Record<string, string>, where: string): Omit<FieldView, "path" | "is_resize" | "is_size"> {
+function readLeaf(fieldPath: string, value: any, enumFieldMap: Record<string, string>, where: string): Omit<FieldView, "path" | "lhs" | "is_resize" | "is_size"> {
 	const enumType = enumFor(fieldPath, enumFieldMap);
 	if (Array.isArray(value)) {
 		const op = value[0];
@@ -282,12 +281,12 @@ function readLeaf(fieldPath: string, value: any, enumFieldMap: Record<string, st
 // Builds a FieldView for a leaf or a comparator.
 // The stored path is the C++ member expression.
 function toField(fieldPath: string, value: any, enumFieldMap: Record<string, string>, where: string): FieldView {
-	return { path: cppMemberPath(fieldPath), ...readLeaf(fieldPath, value, enumFieldMap, where), is_resize: false, is_size: false };
+	return { path: cppMemberPath(fieldPath), lhs: "", ...readLeaf(fieldPath, value, enumFieldMap, where), is_resize: false, is_size: false };
 }
 
 // Writes one comparison as a boolean expression.
 // ~= becomes ABS_DIFF(path, value) <= threshold.
-function cppExpr(cppPath: string, leaf: Omit<FieldView, "path" | "is_resize" | "is_size">): string {
+function cppExpr(cppPath: string, leaf: Omit<FieldView, "path" | "lhs" | "is_resize" | "is_size">): string {
 	switch (leaf.operator) {
 		case "EQ":
 		case "FLOAT_EQ":
@@ -382,6 +381,7 @@ function appendListEquality(fields: FieldView[], fieldPath: string, elements: an
 	fields.push({
 		path: `${cppMemberPath(fieldPath)}.size()`,
 		value: String(elements.length),
+		lhs: "",
 		isEnum: false,
 		operator: "EQ",
 		epsilon: "",
@@ -457,6 +457,7 @@ function collectFields(value: any, enumFieldMap: Record<string, string>, where: 
 		fields.push({
 			path: cppMemberPath(fieldPath),
 			value: String(elements.length),
+			lhs: "",
 			isEnum: false,
 			operator: "EQ",
 			epsilon: "",
@@ -712,27 +713,60 @@ function intLiteral(value: number): string {
 	return value > 2147483647 ? `${value}ULL` : String(value);
 }
 
+// Checks a PGN enumerator name.
+// The generator does not look the name up: it is emitted as T_PgnType.
+function asPgnName(value: any, where: string): string {
+	if (typeof value !== "string" || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(value)) {
+		fail(`${where}: "pgn" doit être un nom d'énumérateur`);
+	}
+	return value;
+}
+
+// Writes the C++ enumerator.
+function pgnExpr(name: string): string {
+	return `${MODULE_PREFIX}::T_PgnType::${name}`;
+}
+
+type CanData = { literal: string; bits: string | undefined; number: number | undefined };
+
 // Checks CAN data.
 // Spaces in a bit string are ignored. A number becomes an integer literal.
-function asData(value: any, start: number, where: string): string {
+function asData(value: any, where: string): CanData {
 	if (typeof value === "string") {
 		const bits = value.replace(/ /g, "");
 		if (!/^[01]+$/.test(bits)) fail(`${where}: "data" doit être une chaîne de 0, de 1 et d'espaces`);
-		if (start + bits.length > 64) fail(`${where}: "data" dépasse les bits restants`);
-		return cppString(bits, where);
+		return { literal: cppString(bits, where), bits, number: undefined };
 	}
 	if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
 		fail(`${where}: "data" doit être un entier de 0 à 9007199254740991 ou une chaîne de 0, de 1 et d'espaces`);
 	}
-	if (value >= 2 ** (64 - start)) fail(`${where}: "data" dépasse les bits restants`);
-	return intLiteral(value);
+	return { literal: intLiteral(value), bits: undefined, number: value };
 }
 
-// Checks an id name.
-// The map lookup happens afterwards.
-function asIdName(value: any, where: string): string {
-	if (typeof value !== "string" || value.length === 0) fail(`${where}: "id" doit être une chaîne`);
+// Checks a bit width.
+// It must fit in the 64-bit word.
+function asBitCount(value: any, where: string): number {
+	if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > 64) {
+		fail(`${where}: "bit_count" doit être un entier entre 1 et 64`);
+	}
 	return value;
+}
+
+// Resolves the window width.
+// A missing width uses the bit-string length. A number then requires bit_count.
+function signalWidth(value: Record<string, any>, data: CanData, start: number, where: string, dataWhere: string): number {
+	let width: number;
+	if (Object.hasOwn(value, "bit_count")) {
+		width = asBitCount(value.bit_count, where);
+		if (data.bits !== undefined && data.bits.length > width) fail(`${dataWhere}: "data" dépasse "bit_count"`);
+		if (data.number !== undefined && data.number >= 2 ** width) fail(`${dataWhere}: "data" ne tient pas dans "bit_count"`);
+	} else if (data.bits !== undefined) {
+		width = data.bits.length;
+	} else {
+		fail(`${where}: "bit_count" est requis quand "data" est un nombre`);
+	}
+	if (start + width > 64) fail(`${dataWhere}: "data" dépasse les bits restants`);
+	return width;
 }
 
 // Checks a ~= threshold for an integer field.
@@ -767,37 +801,9 @@ function allowKeys(value: Record<string, any>, keys: string[], where: string): v
 	}
 }
 
-// Reads the id map.
-// Each value is a uint32 code.
-function asIdMap(value: any): IdMap {
-	if (!isPlainObject(value)) fail("can_ids.json: objet attendu");
-	const ids: IdMap = {};
-	for (const [name, code] of Object.entries(value)) {
-		if (name.length === 0) fail("can_ids.json: id vide");
-		if (typeof code !== "number" || !Number.isInteger(code) || code < 0 || code > 0xffff_ffff) {
-			fail(`can_ids.json: code de "${name}" invalide`);
-		}
-		ids[name] = code;
-	}
-	return ids;
-}
-
-// Resolves an id through the map.
-// An unknown name stops generation.
-function idCodeOf(ids: IdMap, name: string, where: string): number {
-	if (!Object.hasOwn(ids, name)) fail(`${where}: id inconnu "${name}"`);
-	return ids[name]!;
-}
-
-// Writes a uint32 literal.
-// The suffix matches the id_code field.
-function u32Literal(value: number): string {
-	return `${value}u`;
-}
-
-// Writes an integer threshold with the field's suffix.
-function epsilonLiteral(value: number, suffix: "u" | "ULL"): string {
-	return `${value}${suffix}`;
+// Writes an integer threshold for a CAN word.
+function epsilonLiteral(value: number): string {
+	return `${value}ULL`;
 }
 
 // Checks a finite scale number.
@@ -817,53 +823,77 @@ function readScale(value: Record<string, any>, where: string): { resolution: num
 }
 
 // Rejects placement fields when data is absent.
-// start_bit, resolution, and offset need data.
+// start_bit, bit_count, resolution, and offset need data.
 function refuseWithoutData(value: Record<string, any>, where: string): void {
-	for (const key of ["start_bit", "resolution", "offset"]) {
+	for (const key of ["start_bit", "bit_count", "resolution", "offset"]) {
 		if (Object.hasOwn(value, key)) fail(`${where}: "${key}" exige "data"`);
 	}
 }
 
-// Builds a from_can call.
-// Default resolution and offset are left out.
-function fromCanCall(literal: string, start: number, resolution: number, offset: number): string {
-	const args = [literal, String(start)];
+// Appends resolution and offset when they are not the defaults.
+// Offset alone still passes 1 so it stays the last argument.
+function scaleArgs(resolution: number, offset: number): string[] {
+	const args: string[] = [];
 	if (resolution !== 1 || offset !== 0) args.push(String(resolution));
 	if (offset !== 0) args.push(String(offset));
+	return args;
+}
+
+// Builds a from_can call that places a signal.
+// Default resolution and offset are left out.
+function fromCanCall(literal: string, start: number, resolution: number, offset: number): string {
+	const args = [literal, String(start), ...scaleArgs(resolution, offset)];
 	return `utils::test::from_can(${args.join(", ")})`;
 }
+
+// Builds a masked_from_can call that reads the signal back out of the word.
+function fromCanExtract(varName: string, start: number, width: number, resolution: number, offset: number): string {
+	const args = [`${varName}->data`, String(start), String(width), ...scaleArgs(resolution, offset)];
+	return `utils::test::masked_from_can(${args.join(", ")})`;
+}
+
+const CAN_FIELDS = ["pgn", "start_bit", "bit_count", "data", "resolution", "offset"];
 
 // Lists the CAN fields for the source comment.
 // Placement fields appear only when data is written.
 function signalComment(value: Record<string, any>): Array<[string, any]> {
-	const entries: Array<[string, any]> = [["id", value.id]];
+	const entries: Array<[string, any]> = [["pgn", value.pgn]];
 	if (!Object.hasOwn(value, "data")) return entries;
-	entries.push(["start_bit", value.start_bit], ["data", value.data]);
+	entries.push(["start_bit", value.start_bit]);
+	if (Object.hasOwn(value, "bit_count")) entries.push(["bit_count", value.bit_count]);
+	entries.push(["data", value.data]);
 	if (Object.hasOwn(value, "resolution")) entries.push(["resolution", value.resolution]);
 	if (Object.hasOwn(value, "offset")) entries.push(["offset", value.offset]);
 	return entries;
 }
 
-// Reads id and optional data for a receive.
+// Reads start_bit, the signal, and its width.
+// The width is checked even when the generated call does not print it.
+function readSignal(value: Record<string, any>, raw: any, where: string, dataWhere: string): { literal: string; start: number; width: number; resolution: number; offset: number } {
+	if (!Object.hasOwn(value, "start_bit")) fail(`${where}: "start_bit" est requis`);
+	const start = asStart(value.start_bit, where);
+	const data = asData(raw, dataWhere);
+	const width = signalWidth(value, data, start, where, dataWhere);
+	const scale = readScale(value, where);
+	return { literal: data.literal, start, width, resolution: scale.resolution, offset: scale.offset };
+}
+
+// Reads pgn and optional data for a receive.
 // Operators are rejected: a receive assigns exact values.
-function receivePayload(value: any, ids: IdMap, where: string): { id: string; code: number; data: string; source: string; comments: string[] } {
+function receivePayload(value: any, where: string): { pgn: string; data: string; source: string; comments: string[] } {
 	if (!isPlainObject(value)) fail(`${where}: objet attendu`);
-	allowKeys(value, ["id", "start_bit", "data", "resolution", "offset"], where);
-	if (!Object.hasOwn(value, "id")) fail(`${where}: "id" est requis`);
-	const id = asIdName(value.id, where);
+	allowKeys(value, CAN_FIELDS, where);
+	if (!Object.hasOwn(value, "pgn")) fail(`${where}: "pgn" est requis`);
+	const pgn = asPgnName(value.pgn, where);
 	let data = "";
 	if (!Object.hasOwn(value, "data")) {
 		refuseWithoutData(value, where);
 	} else {
-		if (!Object.hasOwn(value, "start_bit")) fail(`${where}: "start_bit" est requis`);
-		const start = asStart(value.start_bit, where);
-		const raw = asData(value.data, start, where);
-		const scale = readScale(value, where);
-		data = fromCanCall(raw, start, scale.resolution, scale.offset);
+		const signal = readSignal(value, value.data, where, where);
+		data = fromCanCall(signal.literal, signal.start, signal.resolution, signal.offset);
 	}
 	return {
-		id,
-		code: idCodeOf(ids, id, where),
+		pgn,
 		data,
 		source: sourceComment(signalComment(value), where),
 		comments: commentLines(value, where),
@@ -871,22 +901,22 @@ function receivePayload(value: any, ids: IdMap, where: string): { id: string; co
 }
 
 // Reads an expect_send object.
-// id and data may be comparators; data is checked only when it is written.
-function expectPayload(value: any, ids: IdMap, where: string): { id: string; code: number; fields: FieldView[]; source: string; comments: string[] } {
+// pgn and data may be comparators; data is checked only when it is written.
+function expectPayload(value: any, varName: string, where: string): { pgn: string; fields: FieldView[]; source: string; comments: string[] } {
 	if (!isPlainObject(value)) fail(`${where}: objet attendu`);
-	allowKeys(value, ["id", "start_bit", "data", "resolution", "offset"], where);
-	if (!Object.hasOwn(value, "id")) fail(`${where}: "id" est requis`);
-	const idCmp = asCompared(value.id, `${where}: "id"`);
-	const id = asIdName(idCmp.raw, `${where}: "id"`);
-	const code = idCodeOf(ids, id, where);
+	allowKeys(value, CAN_FIELDS, where);
+	if (!Object.hasOwn(value, "pgn")) fail(`${where}: "pgn" est requis`);
+	const pgnCmp = asCompared(value.pgn, `${where}: "pgn"`);
+	const pgn = asPgnName(pgnCmp.raw, `${where}: "pgn"`);
 	const fields: FieldView[] = [
 		{
-			path: "id_code",
-			value: u32Literal(code),
-			isEnum: false,
-			operator: idCmp.operator,
-			epsilon: idCmp.epsilon === undefined ? "" : epsilonLiteral(idCmp.epsilon, "u"),
-			integer_near: idCmp.epsilon !== undefined,
+			path: "pgn",
+			value: pgnExpr(pgn),
+			lhs: "",
+			isEnum: true,
+			operator: pgnCmp.operator,
+			epsilon: pgnCmp.epsilon === undefined ? "" : String(pgnCmp.epsilon),
+			integer_near: false,
 			is_resize: false,
 			is_size: false,
 		},
@@ -894,25 +924,22 @@ function expectPayload(value: any, ids: IdMap, where: string): { id: string; cod
 	if (!Object.hasOwn(value, "data")) {
 		refuseWithoutData(value, where);
 	} else {
-		if (!Object.hasOwn(value, "start_bit")) fail(`${where}: "start_bit" est requis`);
-		const start = asStart(value.start_bit, where);
 		const dataCmp = asCompared(value.data, `${where}: "data"`);
-		const raw = asData(dataCmp.raw, start, `${where}: "data"`);
-		const scale = readScale(value, where);
+		const signal = readSignal(value, dataCmp.raw, where, `${where}: "data"`);
 		fields.push({
 			path: "data",
-			value: fromCanCall(raw, start, scale.resolution, scale.offset),
+			value: fromCanCall(signal.literal, signal.start, signal.resolution, signal.offset),
+			lhs: fromCanExtract(varName, signal.start, signal.width, signal.resolution, signal.offset),
 			isEnum: false,
 			operator: dataCmp.operator,
-			epsilon: dataCmp.epsilon === undefined ? "" : epsilonLiteral(dataCmp.epsilon, "ULL"),
+			epsilon: dataCmp.epsilon === undefined ? "" : epsilonLiteral(dataCmp.epsilon),
 			integer_near: dataCmp.epsilon !== undefined,
 			is_resize: false,
 			is_size: false,
 		});
 	}
 	return {
-		id,
-		code,
+		pgn,
 		fields,
 		source: sourceComment(signalComment(value), where),
 		comments: commentLines(value, where),
@@ -920,16 +947,15 @@ function expectPayload(value: any, ids: IdMap, where: string): { id: string; cod
 }
 
 // Reads an expect_not_send object.
-// Only the id is used to build the key.
-function absentPayload(value: any, ids: IdMap, where: string): { id: string; code: number; source: string; comments: string[] } {
+// Only the pgn is used to build the key.
+function absentPayload(value: any, where: string): { pgn: string; source: string; comments: string[] } {
 	if (!isPlainObject(value)) fail(`${where}: objet attendu`);
-	allowKeys(value, ["id"], where);
-	if (!Object.hasOwn(value, "id")) fail(`${where}: "id" est requis`);
-	const id = asIdName(value.id, where);
+	allowKeys(value, ["pgn"], where);
+	if (!Object.hasOwn(value, "pgn")) fail(`${where}: "pgn" est requis`);
+	const pgn = asPgnName(value.pgn, where);
 	return {
-		id,
-		code: idCodeOf(ids, id, where),
-		source: sourceComment([["id", value.id]], where),
+		pgn,
+		source: sourceComment([["pgn", value.pgn]], where),
 		comments: commentLines(value, where),
 	};
 }
@@ -939,22 +965,21 @@ function absentPayload(value: any, ids: IdMap, where: string): { id: string; cod
 function emptyCan(): CanView {
 	return {
 		topic_with_slash: "",
-		id_code_number: "",
-		id_code: "",
+		pgn: "",
 		data: "",
-		id_text: "",
+		pgn_text: "",
 		source_comment: "",
 	};
 }
 
 // Builds the CAN view for a receive.
-// id_code is exact. data stays empty when it is absent.
-function canReceive(value: any, ids: IdMap, where: string): { can: CanView; comments: string[] } {
-	const payload = receivePayload(value, ids, where);
+// pgn is exact. data stays empty when it is absent.
+function canReceive(value: any, where: string): { can: CanView; comments: string[] } {
+	const payload = receivePayload(value, where);
 	return {
 		can: {
 			...emptyCan(),
-			id_code: u32Literal(payload.code),
+			pgn: pgnExpr(payload.pgn),
 			data: payload.data,
 			source_comment: payload.source,
 		},
@@ -964,14 +989,14 @@ function canReceive(value: any, ids: IdMap, where: string): { can: CanView; comm
 
 // Builds the CAN view for an expect_send.
 // The topic always gains a trailing slash for the VariantMap key.
-function canExpect(topic: string, value: any, ids: IdMap, where: string): { can: CanView; comments: string[]; fields: FieldView[] } {
-	const payload = expectPayload(value, ids, where);
+function canExpect(topic: string, value: any, varName: string, where: string): { can: CanView; comments: string[]; fields: FieldView[] } {
+	const payload = expectPayload(value, varName, where);
 	return {
 		can: {
 			...emptyCan(),
 			topic_with_slash: cppString(`${topic}/`, where),
-			id_code_number: String(payload.code),
-			id_text: cppStringContents(payload.id, where),
+			pgn: pgnExpr(payload.pgn),
+			pgn_text: cppStringContents(payload.pgn, where),
 			source_comment: payload.source,
 		},
 		comments: payload.comments,
@@ -980,15 +1005,15 @@ function canExpect(topic: string, value: any, ids: IdMap, where: string): { can:
 }
 
 // Builds the CAN view for an expect_not_send.
-// Only the id selects the key. No field comparisons are emitted.
-function canAbsent(topic: string, value: any, ids: IdMap, where: string): { can: CanView; comments: string[] } {
-	const payload = absentPayload(value, ids, where);
+// Only the pgn selects the key. No field comparisons are emitted.
+function canAbsent(topic: string, value: any, where: string): { can: CanView; comments: string[] } {
+	const payload = absentPayload(value, where);
 	return {
 		can: {
 			...emptyCan(),
 			topic_with_slash: cppString(`${topic}/`, where),
-			id_code_number: String(payload.code),
-			id_text: cppStringContents(payload.id, where),
+			pgn: pgnExpr(payload.pgn),
+			pgn_text: cppStringContents(payload.pgn, where),
 			source_comment: payload.source,
 		},
 		comments: payload.comments,
@@ -1036,13 +1061,13 @@ function blankBefore(steps: Step[], index: number): boolean {
 
 // Fills the receive payload of a step view.
 // A CAN topic calls from_can. Any other topic walks fields as exact values.
-function applyReceive(view: StepView, topic: string, data: any, counters: StepCounters, catalog: TypeCatalog, ids: IdMap, where: string): void {
+function applyReceive(view: StepView, topic: string, data: any, counters: StepCounters, catalog: TypeCatalog, where: string): void {
 	const info = typeForTopic(catalog, topic, where);
 	view.type_name = info.typeName;
 	view.topic_pascal = toCppName(topic, where);
 	view.var_name = `data_in_${++counters.dataIn}`;
 	if (info.isCan) {
-		const built = canReceive(data, ids, where);
+		const built = canReceive(data, where);
 		view.is_can = true;
 		view.can = built.can;
 		view.comment_lines = built.comments;
@@ -1053,13 +1078,13 @@ function applyReceive(view: StepView, topic: string, data: any, counters: StepCo
 }
 
 // Fills the expect_send payload of a step view.
-// A CAN topic builds the id key. Any other topic walks fields and lists.
-function applyExpect(view: StepView, topic: string, data: any, counters: StepCounters, catalog: TypeCatalog, ids: IdMap, where: string): void {
+// A CAN topic builds the pgn key. Any other topic walks fields and lists.
+function applyExpect(view: StepView, topic: string, data: any, counters: StepCounters, catalog: TypeCatalog, where: string): void {
 	const info = typeForTopic(catalog, topic, where);
 	view.type_name = info.typeName;
 	view.var_name = `data_out_${++counters.dataOut}`;
 	if (info.isCan) {
-		const built = canExpect(topic, data, ids, where);
+		const built = canExpect(topic, data, view.var_name, where);
 		view.is_can = true;
 		view.can = built.can;
 		view.comment_lines = built.comments;
@@ -1074,7 +1099,7 @@ function applyExpect(view: StepView, topic: string, data: any, counters: StepCou
 }
 
 // Fills the expect_not_send payload of a step view.
-// A CAN topic requires the id object. Any other topic rejects that object.
+// A CAN topic requires the pgn object. Any other topic rejects that object.
 function applyAbsent(
 	view: StepView,
 	topic: string,
@@ -1082,7 +1107,6 @@ function applyAbsent(
 	hasPayload: boolean,
 	counters: StepCounters,
 	catalog: TypeCatalog,
-	ids: IdMap,
 	where: string,
 	keyword: string,
 ): void {
@@ -1090,8 +1114,8 @@ function applyAbsent(
 	view.type_name = info.typeName;
 	view.var_name = `data_out_${++counters.dataOut}`;
 	if (info.isCan) {
-		if (!hasPayload) fail(`${where}: ${keyword} attend un topic et un id`);
-		const built = canAbsent(topic, payload, ids, where);
+		if (!hasPayload) fail(`${where}: ${keyword} attend un topic et un pgn`);
+		const built = canAbsent(topic, payload, where);
 		view.is_can = true;
 		view.can = built.can;
 		view.comment_lines = built.comments;
@@ -1147,7 +1171,6 @@ function toStepView(
 	counters: StepCounters,
 	arms: PeriodicArms,
 	catalog: TypeCatalog,
-	ids: IdMap,
 	testName: string,
 ): StepView {
 	const where = `test "${testName}", étape ${index + 1}`;
@@ -1162,30 +1185,30 @@ function toStepView(
 			return view;
 		case "receive":
 			view.is_receive = true;
-			applyReceive(view, step[1], step[2], counters, catalog, ids, where);
+			applyReceive(view, step[1], step[2], counters, catalog, where);
 			return view;
 		case "periodic_receive":
 			view.is_periodic_receive = true;
 			armPeriodic(view, "receive", step[1], step[2], counters, arms, where);
-			applyReceive(view, step[2], step[3], counters, catalog, ids, where);
+			applyReceive(view, step[2], step[3], counters, catalog, where);
 			return view;
 		case "expect_send":
 			view.is_expect_send = true;
-			applyExpect(view, step[1], step[2], counters, catalog, ids, where);
+			applyExpect(view, step[1], step[2], counters, catalog, where);
 			return view;
 		case "periodic_expect_send":
 			view.is_periodic_expect_send = true;
 			armPeriodic(view, "expect", step[1], step[2], counters, arms, where);
-			applyExpect(view, step[2], step[3], counters, catalog, ids, where);
+			applyExpect(view, step[2], step[3], counters, catalog, where);
 			return view;
 		case "expect_not_send":
 			view.is_expect_not_send = true;
-			applyAbsent(view, step[1], step[2], step.length === 3, counters, catalog, ids, where, "expect_not_send");
+			applyAbsent(view, step[1], step[2], step.length === 3, counters, catalog, where, "expect_not_send");
 			return view;
 		case "periodic_expect_not_send":
 			view.is_periodic_expect_not_send = true;
 			armPeriodic(view, "absent", step[1], step[2], counters, arms, where);
-			applyAbsent(view, step[2], step[3], step.length === 4, counters, catalog, ids, where, "periodic_expect_not_send");
+			applyAbsent(view, step[2], step[3], step.length === 4, counters, catalog, where, "periodic_expect_not_send");
 			return view;
 	}
 }
@@ -1202,22 +1225,24 @@ function referenceViews(references: string[]): ReferenceView[] {
 
 // Assembles the view for the C++ file.
 // Resets the variable counters and the periodic handles at the start of each test.
-export function toView(suite: JsonTestSuite, catalog: TypeCatalog, ids: IdMap): View {
+export function toView(suite: JsonTestSuite, catalog: TypeCatalog): View {
+	const tests = suite.tests.map((test) => {
+		const counters: StepCounters = { dataIn: 0, dataOut: 0, periodicReceive: 0, periodicExpect: 0, periodicAbsent: 0 };
+		const arms: PeriodicArms = { receive: new Map(), expect: new Map(), absent: new Map() };
+		return {
+			method: toCppName(test.name, `test "${test.name}"`),
+			references: referenceViews(test.references),
+			steps: test.steps.map((step, index) => toStepView(step, index, test.steps, counters, arms, catalog, test.name)),
+		};
+	});
 	return {
 		suite_class: toCppName(suite.name, "nom de suite"),
 		module_prefix: MODULE_PREFIX,
 		use_virtual_time: suite.use_virtual_time,
 		has_config_override: suite.config_override !== undefined,
+		has_can: tests.some((test) => test.steps.some((step) => step.is_can)),
 		config_override_json: suite.config_override !== undefined ? JSON.stringify(suite.config_override) : "",
-		tests: suite.tests.map((test) => {
-			const counters: StepCounters = { dataIn: 0, dataOut: 0, periodicReceive: 0, periodicExpect: 0, periodicAbsent: 0 };
-			const arms: PeriodicArms = { receive: new Map(), expect: new Map(), absent: new Map() };
-			return {
-				method: toCppName(test.name, `test "${test.name}"`),
-				references: referenceViews(test.references),
-				steps: test.steps.map((step, index) => toStepView(step, index, test.steps, counters, arms, catalog, ids, test.name)),
-			};
-		}),
+		tests,
 	};
 }
 
@@ -1247,8 +1272,7 @@ const DEFAULT_DEBUG_TEST = `TEST(DeviceModuleCore, SendsDefaultDebugMessage) {
 function writeSuite(root: string, jsonName: string, cppName: string, keepDebugTest: boolean): void {
 	const suite = asSuite(readJson(path.join(root, jsonName)));
 	const catalog = asTypeCatalog(readJson(path.join(root, "types.json")));
-	const ids = asIdMap(readJson(path.join(root, "can_ids.json")));
-	const view: View = toView(suite, catalog, ids);
+	const view: View = toView(suite, catalog);
 	let content = mustache.render(tpl, view, undefined, { escape: (v) => v }).replace(/\\\r?\n/g, "");
 	if (keepDebugTest) {
 		const closer = "}  // namespace";

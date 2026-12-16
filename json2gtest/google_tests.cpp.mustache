@@ -8,11 +8,18 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <string>
 
 #define ABS_DIFF(a, b) (((a) >= (b)) ? ((a) - (b)) : ((b) - (a)))
 
 namespace {
 
+{{#has_can}}
+std::string can_key(const std::string& topic, core::T_PgnType pgn) {
+  return topic + std::to_string(static_cast<int>(pgn));
+}
+
+{{/has_can}}
 class {{suite_class}} : public testing::Test {
  protected:
   core::Config config = core::loadConfig();
@@ -45,7 +52,7 @@ TEST_F({{suite_class}}, {{method}}) {
 {{#is_receive}}
 {{#is_can}}
   {{module_prefix}}::{{type_name}} {{var_name}}{};
-  {{var_name}}.id_code = {{can.id_code}};
+  {{var_name}}.pgn = {{can.pgn}};
 {{#can.data}}
   {{var_name}}.data = {{can.data}};
 {{/can.data}}
@@ -72,7 +79,7 @@ TEST_F({{suite_class}}, {{method}}) {
   auto {{handle_name}} = wrapper.GetTimer().executeAtEx(std::chrono::milliseconds({{ms}}), [&] {
 {{#is_can}}
     {{module_prefix}}::{{type_name}} {{var_name}}{};
-    {{var_name}}.id_code = {{can.id_code}};
+    {{var_name}}.pgn = {{can.pgn}};
 {{#can.data}}
     {{var_name}}.data = {{can.data}};
 {{/can.data}}
@@ -101,8 +108,8 @@ TEST_F({{suite_class}}, {{method}}) {
 {{/is_sleep}}
 {{#is_expect_send}}
 {{#is_can}}
-  const {{module_prefix}}::{{type_name}}* {{var_name}} = wrapper.expect.find_as<{{module_prefix}}::{{type_name}}>(std::string({{can.topic_with_slash}}) + std::to_string({{can.id_code_number}}));
-  ASSERT_NE({{var_name}}, nullptr) << "aucun message \"{{can.id_text}}\" envoyé";
+  const {{module_prefix}}::{{type_name}}* {{var_name}} = wrapper.expect.find_as<{{module_prefix}}::{{type_name}}>(can_key({{can.topic_with_slash}}, {{can.pgn}}));
+  ASSERT_NE({{var_name}}, nullptr) << "aucun message \"{{can.pgn_text}}\" envoyé";
 {{/is_can}}
 {{^is_can}}
   const {{module_prefix}}::{{type_name}}* {{var_name}} = wrapper.expect.find_as<{{module_prefix}}::{{type_name}}>("{{topic_key}}");
@@ -111,7 +118,12 @@ TEST_F({{suite_class}}, {{method}}) {
 {{#fields}}
 {{#epsilon}}
 {{#integer_near}}
+{{#lhs}}
+  EXPECT_LE(ABS_DIFF({{lhs}}, {{value}}), {{epsilon}});
+{{/lhs}}
+{{^lhs}}
   EXPECT_LE(ABS_DIFF({{var_name}}->{{path}}, {{value}}), {{epsilon}});
+{{/lhs}}
 {{/integer_near}}
 {{^integer_near}}
   EXPECT_NEAR({{var_name}}->{{path}}, {{value}}, {{epsilon}});
@@ -122,7 +134,12 @@ TEST_F({{suite_class}}, {{method}}) {
   ASSERT_EQ({{var_name}}->{{path}}, {{value}});
 {{/is_size}}
 {{^is_size}}
+{{#lhs}}
+  EXPECT_{{operator}}({{lhs}}, {{value}});
+{{/lhs}}
+{{^lhs}}
   EXPECT_{{operator}}({{var_name}}->{{path}}, {{value}});
+{{/lhs}}
 {{/is_size}}
 {{/epsilon}}
 {{/fields}}
@@ -138,13 +155,18 @@ TEST_F({{suite_class}}, {{method}}) {
 {{^is_stop}}
   auto {{handle_name}} = wrapper.GetTimer().executeAtEx(std::chrono::milliseconds({{ms}}), [&] {
 {{#is_can}}
-    const {{module_prefix}}::{{type_name}}* {{var_name}} = wrapper.expect.find_as<{{module_prefix}}::{{type_name}}>(std::string({{can.topic_with_slash}}) + std::to_string({{can.id_code_number}}));
-    EXPECT_NE({{var_name}}, nullptr) << "aucun message \"{{can.id_text}}\" envoyé";
+    const {{module_prefix}}::{{type_name}}* {{var_name}} = wrapper.expect.find_as<{{module_prefix}}::{{type_name}}>(can_key({{can.topic_with_slash}}, {{can.pgn}}));
+    EXPECT_NE({{var_name}}, nullptr) << "aucun message \"{{can.pgn_text}}\" envoyé";
     if ({{var_name}} != nullptr) {
 {{#fields}}
 {{#epsilon}}
 {{#integer_near}}
+{{#lhs}}
+      EXPECT_LE(ABS_DIFF({{lhs}}, {{value}}), {{epsilon}});
+{{/lhs}}
+{{^lhs}}
       EXPECT_LE(ABS_DIFF({{var_name}}->{{path}}, {{value}}), {{epsilon}});
+{{/lhs}}
 {{/integer_near}}
 {{^integer_near}}
       EXPECT_NEAR({{var_name}}->{{path}}, {{value}}, {{epsilon}});
@@ -155,7 +177,12 @@ TEST_F({{suite_class}}, {{method}}) {
       ASSERT_EQ({{var_name}}->{{path}}, {{value}});
 {{/is_size}}
 {{^is_size}}
+{{#lhs}}
+      EXPECT_{{operator}}({{lhs}}, {{value}});
+{{/lhs}}
+{{^lhs}}
       EXPECT_{{operator}}({{var_name}}->{{path}}, {{value}});
+{{/lhs}}
 {{/is_size}}
 {{/epsilon}}
 {{/fields}}
@@ -163,7 +190,7 @@ TEST_F({{suite_class}}, {{method}}) {
       EXPECT_{{check}}({{var_name}}->{{path}}{{#elements}},
         [](const auto& item) { return {{expr}}; }{{/elements}});
 {{/vectors}}
-      wrapper.expect.erase(std::string({{can.topic_with_slash}}) + std::to_string({{can.id_code_number}}));
+      wrapper.expect.erase(can_key({{can.topic_with_slash}}, {{can.pgn}}));
     }
 {{/is_can}}
 {{^is_can}}
@@ -203,8 +230,8 @@ TEST_F({{suite_class}}, {{method}}) {
 {{/is_periodic_expect_send}}
 {{#is_expect_not_send}}
 {{#is_can}}
-  const {{module_prefix}}::{{type_name}}* {{var_name}} = wrapper.expect.find_as<{{module_prefix}}::{{type_name}}>(std::string({{can.topic_with_slash}}) + std::to_string({{can.id_code_number}}));
-  EXPECT_EQ({{var_name}}, nullptr) << "un message \"{{can.id_text}}\" inattendu";
+  const {{module_prefix}}::{{type_name}}* {{var_name}} = wrapper.expect.find_as<{{module_prefix}}::{{type_name}}>(can_key({{can.topic_with_slash}}, {{can.pgn}}));
+  EXPECT_EQ({{var_name}}, nullptr) << "un message \"{{can.pgn_text}}\" inattendu";
 {{/is_can}}
 {{^is_can}}
   const {{module_prefix}}::{{type_name}}* {{var_name}} = wrapper.expect.find_as<{{module_prefix}}::{{type_name}}>("{{topic_key}}");
@@ -218,8 +245,8 @@ TEST_F({{suite_class}}, {{method}}) {
 {{^is_stop}}
   auto {{handle_name}} = wrapper.GetTimer().executeAtEx(std::chrono::milliseconds({{ms}}), [&] {
 {{#is_can}}
-    const {{module_prefix}}::{{type_name}}* {{var_name}} = wrapper.expect.find_as<{{module_prefix}}::{{type_name}}>(std::string({{can.topic_with_slash}}) + std::to_string({{can.id_code_number}}));
-    EXPECT_EQ({{var_name}}, nullptr) << "un message \"{{can.id_text}}\" inattendu";
+    const {{module_prefix}}::{{type_name}}* {{var_name}} = wrapper.expect.find_as<{{module_prefix}}::{{type_name}}>(can_key({{can.topic_with_slash}}, {{can.pgn}}));
+    EXPECT_EQ({{var_name}}, nullptr) << "un message \"{{can.pgn_text}}\" inattendu";
 {{/is_can}}
 {{^is_can}}
     const {{module_prefix}}::{{type_name}}* {{var_name}} = wrapper.expect.find_as<{{module_prefix}}::{{type_name}}>("{{topic_key}}");

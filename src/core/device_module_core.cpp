@@ -28,7 +28,7 @@ void DeviceModuleCore::OnReceiveDeviceCanMessageCommand(const core::CanMessageCo
 	{
 		return;
 	}
-	wrapper_->SendDeviceCanMessageStatus(core::CanMessageStatus{message.id_code, message.data});
+	wrapper_->SendDeviceCanMessageStatus(core::CanMessageStatus{message.pgn, message.data});
 }
 
 void DeviceModuleCore::OnReceiveDeviceConfigStatus(const core::ConfigStatus& message)

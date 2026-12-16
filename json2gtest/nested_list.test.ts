@@ -23,7 +23,6 @@ function steps(body: any[]) {
 			tests: [{ name: "Cas", steps: body }],
 		}),
 		catalog,
-		{},
 	);
 	return view.tests[0]!.steps;
 }
@@ -34,12 +33,13 @@ function receiveLines(fields: FieldView[]): string[] {
 
 function expectLines(fields: FieldView[]): string[] {
 	return fields.map((field) => {
+		const actual = field.lhs !== "" ? field.lhs : `data_out_1->${field.path}`;
 		if (field.epsilon !== "") {
-			if (field.integer_near) return `EXPECT_LE(ABS_DIFF(data_out_1->${field.path}, ${field.value}), ${field.epsilon});`;
-			return `EXPECT_NEAR(data_out_1->${field.path}, ${field.value}, ${field.epsilon});`;
+			if (field.integer_near) return `EXPECT_LE(ABS_DIFF(${actual}, ${field.value}), ${field.epsilon});`;
+			return `EXPECT_NEAR(${actual}, ${field.value}, ${field.epsilon});`;
 		}
-		if (field.is_size) return `ASSERT_EQ(data_out_1->${field.path}, ${field.value});`;
-		return `EXPECT_${field.operator}(data_out_1->${field.path}, ${field.value});`;
+		if (field.is_size) return `ASSERT_EQ(${actual}, ${field.value});`;
+		return `EXPECT_${field.operator}(${actual}, ${field.value});`;
 	});
 }
 
@@ -171,7 +171,6 @@ function render(body: any[]): string {
 			tests: [{ name: "Cas", steps: body }],
 		}),
 		catalog,
-		{},
 	);
 	return mustache.render(tpl, view, undefined, { escape: (value) => value });
 }
@@ -290,7 +289,6 @@ function canRender(body: any[]): string {
 			tests: [{ name: "Cas", steps: body }],
 		}),
 		canCatalog,
-		{ ALARM: 4 },
 	);
 	return mustache.render(tpl, view, undefined, { escape: (value) => value });
 }
@@ -375,7 +373,6 @@ describe("absence répétée", () => {
 				tests: [{ name: "Cas", steps: [["reset_expect"]] }],
 			}),
 			catalog,
-			{},
 		);
 		expect(absent.has_config_override).toBe(false);
 		expect(absent.config_override_json).toBe("");
@@ -388,7 +385,6 @@ describe("absence répétée", () => {
 				tests: [{ name: "Cas", steps: [["reset_expect"]] }],
 			}),
 			catalog,
-			{},
 		);
 		expect(present.has_config_override).toBe(true);
 		expect(present.config_override_json).toBe('{"probe":{"kind":"TEMP"}}');
@@ -403,13 +399,14 @@ describe("absence répétée", () => {
 		).toThrow('champ "config_override" : objet attendu');
 	});
 
-	test("un topic CAN exige un id et n'efface pas la trame", () => {
-		const source = canRender([["periodic_expect_not_send", 100, "/device/can_message/status", { id: "ALARM" }]]);
-		expect(source).toContain('std::string("/device/can_message/status/") + std::to_string(4)');
-		expect(source).toContain('EXPECT_EQ(data_out_1, nullptr) << "un message \\"ALARM\\" inattendu"');
+	test("un topic CAN exige un pgn et n'efface pas la trame", () => {
+		const source = canRender([["periodic_expect_not_send", 100, "/device/can_message/status", { pgn: "P_48545" }]]);
+		expect(source).toContain('std::string can_key(const std::string& topic, core::T_PgnType pgn)');
+		expect(source).toContain('can_key("/device/can_message/status/", core::T_PgnType::P_48545)');
+		expect(source).toContain('EXPECT_EQ(data_out_1, nullptr) << "un message \\"P_48545\\" inattendu"');
 		expect(source).not.toContain("erase");
-		expect(() => canRender([["periodic_expect_not_send", 100, "/device/can_message/status"]])).toThrow("attend un topic et un id");
-		expect(() => canRender([["periodic_expect_not_send", 100, "/device/can_message/status", {}]])).toThrow('"id" est requis');
+		expect(() => canRender([["periodic_expect_not_send", 100, "/device/can_message/status"]])).toThrow("attend un topic et un pgn");
+		expect(() => canRender([["periodic_expect_not_send", 100, "/device/can_message/status", {}]])).toThrow('"pgn" est requis');
 	});
 
 	test("les références précèdent TEST_F", () => {
@@ -422,7 +419,6 @@ describe("absence répétée", () => {
 					tests: [{ name: "Cas", references: ["Ref_1", "Ref_2"], steps: [["reset_expect"]] }],
 				}),
 				catalog,
-				{},
 			),
 			undefined,
 			{ escape: (value) => value },
@@ -430,6 +426,7 @@ describe("absence répétée", () => {
 		expect(listed).toContain('// References: ["Ref_1", "Ref_2"]\nTEST_F(Suite, Cas)');
 		expect(listed).toContain("// clang-format off\n// References:");
 		expect(listed).toContain("// clang-format on");
+		expect(listed).not.toContain("can_key");
 
 		const empty = render([["reset_expect"]]);
 		expect(empty).toContain("// References: []\nTEST_F(Suite, Cas)");
@@ -450,21 +447,68 @@ describe("absence répétée", () => {
 					asSuite({
 						name: "Suite",
 						use_virtual_time: true,
-						tests: [{ name: "Cas", steps: [["receive", "/device/can_message/command", { id: "ENGINE", start_bit: 4, data }]] }],
+						tests: [{ name: "Cas", steps: [["receive", "/device/can_message/command", { pgn: "P_578", start_bit: 4, data }]] }],
 					}),
 					asTypeCatalog({
 						CanMessageCommand: { topicList: ["/device/can_message/command"], enumFieldMap: {}, isCan: true },
 					}),
-					{ ENGINE: 7 },
 				),
 				undefined,
 				{ escape: (value) => value },
 			);
 		const source = renderBits("10 11");
 		expect(source).toContain('utils::test::from_can("1011", 4)');
+		expect(source).toContain("data_in_1.pgn = core::T_PgnType::P_578");
 		expect(source).toContain("core::CanMessageCommand data_in_1{}");
 		expect(source).toContain("wrapper.GetCore().OnReceiveDeviceCanMessageCommand(data_in_1)");
 		expect(() => renderBits("   ")).toThrow("chaîne de 0, de 1 et d'espaces");
 		expect(() => renderBits("102")).toThrow("chaîne de 0, de 1 et d'espaces");
+	});
+});
+
+describe("fenêtre CAN", () => {
+	test("une chaîne sans bit_count prend sa longueur, espaces ignorés", () => {
+		const source = canRender([["expect_send", "/device/can_message/status", { pgn: "P_578", start_bit: 3, data: "0111 010" }]]);
+		expect(source).toContain('EXPECT_EQ(utils::test::masked_from_can(data_out_1->data, 3, 7), utils::test::from_can("0111010", 3))');
+		expect(source).toContain("EXPECT_EQ(data_out_1->pgn, core::T_PgnType::P_578)");
+		expect(source).toContain('can_key("/device/can_message/status/", core::T_PgnType::P_578)');
+	});
+
+	test("bit_count, resolution et offset sont ajoutés aux deux appels", () => {
+		const scaled = canRender([
+			["expect_send", "/device/can_message/status", { pgn: "P_578", start_bit: 3, bit_count: 8, resolution: 0.1, offset: 5, data: "0111010" }],
+		]);
+		expect(scaled).toContain('EXPECT_EQ(utils::test::masked_from_can(data_out_1->data, 3, 8, 0.1, 5), utils::test::from_can("0111010", 3, 0.1, 5))');
+
+		const resolution = canRender([
+			["expect_send", "/device/can_message/status", { pgn: "P_578", start_bit: 3, data: "0111010", resolution: 0.5 }],
+		]);
+		expect(resolution).toContain('EXPECT_EQ(utils::test::masked_from_can(data_out_1->data, 3, 7, 0.5), utils::test::from_can("0111010", 3, 0.5))');
+
+		const offset = canRender([["expect_send", "/device/can_message/status", { pgn: "P_578", start_bit: 3, data: "0111010", offset: 5 }]]);
+		expect(offset).toContain('EXPECT_EQ(utils::test::masked_from_can(data_out_1->data, 3, 7, 1, 5), utils::test::from_can("0111010", 3, 1, 5))');
+	});
+
+	test("une comparaison numérique utilise la fenêtre", () => {
+		const source = canRender([
+			["expect_send", "/device/can_message/status", { pgn: "P_578", start_bit: 4, bit_count: 4, data: [">=", 11] }],
+			["expect_send", "/device/can_message/status", { pgn: "P_578", start_bit: 4, data: ["~=", "1011", 0] }],
+		]);
+		expect(source).toContain("EXPECT_GE(utils::test::masked_from_can(data_out_1->data, 4, 4), utils::test::from_can(11, 4))");
+		expect(source).toContain('EXPECT_LE(ABS_DIFF(utils::test::masked_from_can(data_out_2->data, 4, 4), utils::test::from_can("1011", 4)), 0ULL)');
+	});
+
+	test("un nombre sans bit_count, ou une valeur trop large, est refusé", () => {
+		expect(() => canRender([["expect_send", "/device/can_message/status", { pgn: "P_578", start_bit: 4, data: 11 }]])).toThrow(
+			'"bit_count" est requis quand "data" est un nombre',
+		);
+		expect(() => canRender([["expect_send", "/device/can_message/status", { pgn: "P_578", start_bit: 4, bit_count: 3, data: "1011" }]])).toThrow(
+			'"data" dépasse "bit_count"',
+		);
+		expect(() => canRender([["expect_send", "/device/can_message/status", { pgn: "P_578", start_bit: 4, bit_count: 2, data: 4 }]])).toThrow(
+			'"data" ne tient pas dans "bit_count"',
+		);
+		expect(() => canRender([["receive", "/device/can_message/status", { pgn: "P_578", bit_count: 4 }]])).toThrow('"bit_count" exige "data"');
+		expect(() => canRender([["expect_not_send", "/device/can_message/status", { pgn: "578" }]])).toThrow("nom d'énumérateur");
 	});
 });

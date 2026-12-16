@@ -30,7 +30,7 @@ void TestModuleWrapper::SendDeviceAlarmStatus(const core::AlarmStatus& message) 
 }
 
 void TestModuleWrapper::SendDeviceCanMessageStatus(const core::CanMessageStatus& message) {
-  expect[std::string("/device/can_message/status/") + std::to_string(message.id_code)] = message;
+  expect[std::string("/device/can_message/status/") + std::to_string(static_cast<int>(message.pgn))] = message;
 }
 
 void TestModuleWrapper::SendDebugMessageStatus(const core::DebugMessageStatus& message) {

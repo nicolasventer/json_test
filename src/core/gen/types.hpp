@@ -36,6 +36,15 @@ enum EProbeKind
 
 ENUM_OSTREAM(EProbeKind, TEMP, HUMID)
 
+enum T_PgnType
+{
+	P_578,
+	P_34856,
+	P_48545
+};
+
+ENUM_OSTREAM(T_PgnType, P_578, P_34856, P_48545)
+
 struct Probe
 {
 	EProbeKind kind;
@@ -81,13 +90,13 @@ struct AlarmStatus
 
 struct CanMessageCommand
 {
-	uint32_t id_code;
+	T_PgnType pgn;
 	uint64_t data;
 };
 
 struct CanMessageStatus
 {
-	uint32_t id_code;
+	T_PgnType pgn;
 	uint64_t data;
 };
 
@@ -101,6 +110,7 @@ struct DebugMessageStatus
 JW_JSON_ENUM(core::EStateStatus, INIT, RUNNING, CLOSED)
 JW_JSON_ENUM(core::EAlarmLevel, INFO, WARN, FAULT)
 JW_JSON_ENUM(core::EProbeKind, TEMP, HUMID)
+JW_JSON_ENUM(core::T_PgnType, P_578, P_34856, P_48545)
 
 JW_JSON_OBJECT(core::Probe, kind)
 JW_JSON_OBJECT(core::Limit, level, value)
@@ -109,6 +119,6 @@ JW_JSON_OBJECT(core::ConfigStatus, interval_ms, threshold, probe, limits)
 JW_JSON_OBJECT(core::StatusStatus, status, uptime_ms)
 JW_JSON_OBJECT(core::MeasureStatus, temperature, humidity, samples)
 JW_JSON_OBJECT(core::AlarmStatus, level, code)
-JW_JSON_OBJECT(core::CanMessageCommand, id_code, data)
-JW_JSON_OBJECT(core::CanMessageStatus, id_code, data)
+JW_JSON_OBJECT(core::CanMessageCommand, pgn, data)
+JW_JSON_OBJECT(core::CanMessageStatus, pgn, data)
 JW_JSON_OBJECT(core::DebugMessageStatus, value)

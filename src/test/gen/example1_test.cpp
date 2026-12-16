@@ -8,10 +8,15 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <string>
 
 #define ABS_DIFF(a, b) (((a) >= (b)) ? ((a) - (b)) : ((b) - (a)))
 
 namespace {
+
+std::string can_key(const std::string& topic, core::T_PgnType pgn) {
+  return topic + std::to_string(static_cast<int>(pgn));
+}
 
 class SuiteDispositif : public testing::Test {
  protected:
@@ -133,28 +138,28 @@ TEST_F(SuiteDispositif, TrameMoteur) {
   wrapper.expect.clear();
 
   // Vitesse sur les bits à partir de start_bit
-  // { "id": "ENGINE", "start_bit": 4, "data": "1011" }
+  // { "pgn": "P_578", "start_bit": 4, "data": "1011" }
   core::CanMessageCommand data_in_1{};
-  data_in_1.id_code = 256u;
+  data_in_1.pgn = core::T_PgnType::P_578;
   data_in_1.data = utils::test::from_can("1011", 4);
   wrapper.GetCore().OnReceiveDeviceCanMessageCommand(data_in_1);
 
-  // { "id": "ENGINE", "start_bit": 4, "data": [">=", 11] }
-  const core::CanMessageStatus* data_out_1 = wrapper.expect.find_as<core::CanMessageStatus>(std::string("/device/can_message/status/") + std::to_string(256));
-  ASSERT_NE(data_out_1, nullptr) << "aucun message \"ENGINE\" envoyé";
-  EXPECT_EQ(data_out_1->id_code, 256u);
-  EXPECT_GE(data_out_1->data, utils::test::from_can(11, 4));
+  // { "pgn": "P_578", "start_bit": 4, "bit_count": 4, "data": [">=", 11] }
+  const core::CanMessageStatus* data_out_1 = wrapper.expect.find_as<core::CanMessageStatus>(can_key("/device/can_message/status/", core::T_PgnType::P_578));
+  ASSERT_NE(data_out_1, nullptr) << "aucun message \"P_578\" envoyé";
+  EXPECT_EQ(data_out_1->pgn, core::T_PgnType::P_578);
+  EXPECT_GE(utils::test::masked_from_can(data_out_1->data, 4, 4), utils::test::from_can(11, 4));
 
-  // { "id": "ENGINE", "start_bit": 4, "data": ["~=", "1011", 0] }
-  const core::CanMessageStatus* data_out_2 = wrapper.expect.find_as<core::CanMessageStatus>(std::string("/device/can_message/status/") + std::to_string(256));
-  ASSERT_NE(data_out_2, nullptr) << "aucun message \"ENGINE\" envoyé";
-  EXPECT_EQ(data_out_2->id_code, 256u);
-  EXPECT_LE(ABS_DIFF(data_out_2->data, utils::test::from_can("1011", 4)), 0ULL);
+  // { "pgn": "P_578", "start_bit": 4, "data": ["~=", "1011", 0] }
+  const core::CanMessageStatus* data_out_2 = wrapper.expect.find_as<core::CanMessageStatus>(can_key("/device/can_message/status/", core::T_PgnType::P_578));
+  ASSERT_NE(data_out_2, nullptr) << "aucun message \"P_578\" envoyé";
+  EXPECT_EQ(data_out_2->pgn, core::T_PgnType::P_578);
+  EXPECT_LE(ABS_DIFF(utils::test::masked_from_can(data_out_2->data, 4, 4), utils::test::from_can("1011", 4)), 0ULL);
 
   wrapper.expect.clear();
-  // { "id": "ALARM" }
-  const core::CanMessageStatus* data_out_3 = wrapper.expect.find_as<core::CanMessageStatus>(std::string("/device/can_message/status/") + std::to_string(512));
-  EXPECT_EQ(data_out_3, nullptr) << "un message \"ALARM\" inattendu";
+  // { "pgn": "P_48545" }
+  const core::CanMessageStatus* data_out_3 = wrapper.expect.find_as<core::CanMessageStatus>(can_key("/device/can_message/status/", core::T_PgnType::P_48545));
+  EXPECT_EQ(data_out_3, nullptr) << "un message \"P_48545\" inattendu";
 }
 
 // References: []

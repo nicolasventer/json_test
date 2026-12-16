@@ -4,7 +4,7 @@ import mustache from "mustache";
 // @ts-expect-error cannot handle raw
 import tpl from "./google_tests.cpp.mustache?raw";
 
-type Operator = "EQ" | "DOUBLE_EQ" | "NE" | "GT" | "GE" | "LT" | "LE" | "NEAR";
+type Operator = "EQ" | "FLOAT_EQ" | "NE" | "GT" | "GE" | "LT" | "LE" | "NEAR";
 
 type Step =
 	| ["reset_expect"]
@@ -24,6 +24,7 @@ type Step =
 
 type JsonTest = {
 	name: string;
+	references: string[];
 	steps: Step[];
 };
 
@@ -115,13 +116,17 @@ type PeriodicArms = {
 	absent: Map<string, string>;
 };
 
+type ReferenceView = String & { isLast: boolean };
+
 type View = {
 	suite_class: string;
+	module_prefix: string;
 	use_virtual_time: boolean;
 	has_config_override: boolean;
 	config_override_json: string;
 	tests: Array<{
 		method: string;
+		references: ReferenceView[];
 		steps: StepView[];
 	}>;
 };
@@ -166,6 +171,8 @@ function toCppName(label: string, where: string): string {
 	return parts.map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase()).join("");
 }
 
+const MODULE_PREFIX = "core";
+
 // Writes a C++ string literal.
 // Escapes backslash, quote, newline, carriage return, and tab.
 function cppString(value: string, where: string): string {
@@ -202,10 +209,10 @@ function cppStringContents(value: string, where: string): string {
 }
 
 // Converts a JSON scalar into a C++ token.
-// When enumType is set, a string becomes TypeEnum::Value.
+// When enumType is set, a string becomes core::TypeEnum::Value.
 function cppToken(value: any, where: string, enumType: string | undefined): { value: string; isEnum: boolean } {
 	if (typeof value === "string") {
-		if (enumType !== undefined) return { value: `${enumType}::${value}`, isEnum: true };
+		if (enumType !== undefined) return { value: `${MODULE_PREFIX}::${enumType}::${value}`, isEnum: true };
 		return { value: cppString(value, where), isEnum: false };
 	}
 	if (typeof value === "number") {
@@ -239,10 +246,10 @@ function cppMemberPath(fieldPath: string): string {
 		.replace(/\.\[/g, "[");
 }
 
-// Equality of a number whose literal contains '.' uses EXPECT_DOUBLE_EQ.
+// Equality of a number whose literal contains '.' uses EXPECT_FLOAT_EQ.
 // An integer, a string, or any other scalar stays EXPECT_EQ.
 function eqOperator(value: any): Operator {
-	if (typeof value === "number" && String(value).includes(".")) return "DOUBLE_EQ";
+	if (typeof value === "number" && String(value).includes(".")) return "FLOAT_EQ";
 	return "EQ";
 }
 
@@ -283,7 +290,7 @@ function toField(fieldPath: string, value: any, enumFieldMap: Record<string, str
 function cppExpr(cppPath: string, leaf: Omit<FieldView, "path" | "is_resize" | "is_size">): string {
 	switch (leaf.operator) {
 		case "EQ":
-		case "DOUBLE_EQ":
+		case "FLOAT_EQ":
 			return `${cppPath} == ${leaf.value}`;
 		case "NE":
 			return `${cppPath} != ${leaf.value}`;
@@ -580,6 +587,19 @@ function asPeriod(value: any, where: string, keyword: string): number | "stop" {
 	return value;
 }
 
+// Reads the optional references of one test.
+// A missing field is an empty list. Each entry must be a string.
+function asReferences(value: Record<string, any>, where: string): string[] {
+	if (!Object.hasOwn(value, "references")) return [];
+	if (!Array.isArray(value.references)) fail(`${where}: "references" doit être une liste de chaînes`);
+	const references: string[] = [];
+	for (const item of value.references) {
+		if (typeof item !== "string") fail(`${where}: "references" doit être une liste de chaînes`);
+		references.push(item);
+	}
+	return references;
+}
+
 // Validates one entry of tests.
 // Requires name and steps, then validates each step.
 function asTest(value: any, index: number): JsonTest {
@@ -590,6 +610,7 @@ function asTest(value: any, index: number): JsonTest {
 	const name = value.name;
 	return {
 		name,
+		references: asReferences(value, where),
 		steps: value.steps.map((step: any, stepIndex: number) => asStep(step, `test "${name}", étape ${stepIndex + 1}`)),
 	};
 }
@@ -692,15 +713,16 @@ function intLiteral(value: number): string {
 }
 
 // Checks CAN data.
-// A bit string stays a C++ string literal. A number becomes an integer literal.
+// Spaces in a bit string are ignored. A number becomes an integer literal.
 function asData(value: any, start: number, where: string): string {
 	if (typeof value === "string") {
-		if (!/^[01]+$/.test(value)) fail(`${where}: "data" doit être une chaîne de 0 et de 1`);
-		if (start + value.length > 64) fail(`${where}: "data" dépasse les bits restants`);
-		return cppString(value, where);
+		const bits = value.replace(/ /g, "");
+		if (!/^[01]+$/.test(bits)) fail(`${where}: "data" doit être une chaîne de 0, de 1 et d'espaces`);
+		if (start + bits.length > 64) fail(`${where}: "data" dépasse les bits restants`);
+		return cppString(bits, where);
 	}
 	if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
-		fail(`${where}: "data" doit être un entier de 0 à 9007199254740991 ou une chaîne de 0 et de 1`);
+		fail(`${where}: "data" doit être un entier de 0 à 9007199254740991 ou une chaîne de 0, de 1 et d'espaces`);
 	}
 	if (value >= 2 ** (64 - start)) fail(`${where}: "data" dépasse les bits restants`);
 	return intLiteral(value);
@@ -802,13 +824,13 @@ function refuseWithoutData(value: Record<string, any>, where: string): void {
 	}
 }
 
-// Builds a fromCan call.
+// Builds a from_can call.
 // Default resolution and offset are left out.
 function fromCanCall(literal: string, start: number, resolution: number, offset: number): string {
 	const args = [literal, String(start)];
 	if (resolution !== 1 || offset !== 0) args.push(String(resolution));
 	if (offset !== 0) args.push(String(offset));
-	return `fromCan(${args.join(", ")})`;
+	return `utils::test::from_can(${args.join(", ")})`;
 }
 
 // Lists the CAN fields for the source comment.
@@ -1013,7 +1035,7 @@ function blankBefore(steps: Step[], index: number): boolean {
 }
 
 // Fills the receive payload of a step view.
-// A CAN topic calls fromCan. Any other topic walks fields as exact values.
+// A CAN topic calls from_can. Any other topic walks fields as exact values.
 function applyReceive(view: StepView, topic: string, data: any, counters: StepCounters, catalog: TypeCatalog, ids: IdMap, where: string): void {
 	const info = typeForTopic(catalog, topic, where);
 	view.type_name = info.typeName;
@@ -1117,7 +1139,7 @@ function armPeriodic(
 }
 
 // Turns a step into its Mustache view.
-// Numbers data_in_N and data_out_N. A CAN topic may call fromCan; any other topic walks fields.
+// Numbers data_in_N and data_out_N. A CAN topic may call from_can; any other topic walks fields.
 function toStepView(
 	step: Step,
 	index: number,
@@ -1168,11 +1190,22 @@ function toStepView(
 	}
 }
 
+// Turns each reference into the context printed by {{.}}.
+// isLast is true only on the last item, so the template omits the comma there.
+function referenceViews(references: string[]): ReferenceView[] {
+	return references.map((text, index) => {
+		const item = new String(text) as ReferenceView;
+		item.isLast = index === references.length - 1;
+		return item;
+	});
+}
+
 // Assembles the view for the C++ file.
 // Resets the variable counters and the periodic handles at the start of each test.
 export function toView(suite: JsonTestSuite, catalog: TypeCatalog, ids: IdMap): View {
 	return {
 		suite_class: toCppName(suite.name, "nom de suite"),
+		module_prefix: MODULE_PREFIX,
 		use_virtual_time: suite.use_virtual_time,
 		has_config_override: suite.config_override !== undefined,
 		config_override_json: suite.config_override !== undefined ? JSON.stringify(suite.config_override) : "",
@@ -1181,6 +1214,7 @@ export function toView(suite: JsonTestSuite, catalog: TypeCatalog, ids: IdMap): 
 			const arms: PeriodicArms = { receive: new Map(), expect: new Map(), absent: new Map() };
 			return {
 				method: toCppName(test.name, `test "${test.name}"`),
+				references: referenceViews(test.references),
 				steps: test.steps.map((step, index) => toStepView(step, index, test.steps, counters, arms, catalog, ids, test.name)),
 			};
 		}),
@@ -1200,7 +1234,7 @@ const DEFAULT_DEBUG_TEST = `TEST(DeviceModuleCore, SendsDefaultDebugMessage) {
   DeviceModuleCore core{config};
   TestModuleWrapper wrapper{core, true};
 
-  const DebugMessageStatus* sent = wrapper.expect.find_as<DebugMessageStatus>("/device/debug_message/status");
+  const core::DebugMessageStatus* sent = wrapper.expect.find_as<core::DebugMessageStatus>("/device/debug_message/status");
   ASSERT_NE(sent, nullptr) << "aucun message \\"/device/debug_message/status\\" envoyé";
   EXPECT_EQ(sent->value, config.debugMessage);
   EXPECT_EQ(sent->value, core::Config{}.debugMessage);

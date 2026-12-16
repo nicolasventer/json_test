@@ -17,22 +17,22 @@ void TestModuleWrapper::Start() {
   }
 }
 
-void TestModuleWrapper::SendDeviceStatusStatus(const StatusStatus& message) {
+void TestModuleWrapper::SendDeviceStatusStatus(const core::StatusStatus& message) {
   expect["/device/status/status"] = message;
 }
 
-void TestModuleWrapper::SendDeviceMeasureStatus(const MeasureStatus& message) {
+void TestModuleWrapper::SendDeviceMeasureStatus(const core::MeasureStatus& message) {
   expect["/device/measure/status"] = message;
 }
 
-void TestModuleWrapper::SendDeviceAlarmStatus(const AlarmStatus& message) {
+void TestModuleWrapper::SendDeviceAlarmStatus(const core::AlarmStatus& message) {
   expect["/device/alarm/status"] = message;
 }
 
-void TestModuleWrapper::SendDeviceCanMessageStatus(const CanMessageStatus& message) {
+void TestModuleWrapper::SendDeviceCanMessageStatus(const core::CanMessageStatus& message) {
   expect[std::string("/device/can_message/status/") + std::to_string(message.id_code)] = message;
 }
 
-void TestModuleWrapper::SendDebugMessageStatus(const DebugMessageStatus& message) {
+void TestModuleWrapper::SendDebugMessageStatus(const core::DebugMessageStatus& message) {
   expect["/device/debug_message/status"] = message;
 }

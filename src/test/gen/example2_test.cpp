@@ -23,10 +23,13 @@ class SuiteOverride : public testing::Test {
   void SetUp() override { wrapper.Start(); }
 };
 
+// clang-format off
+// References: []
 TEST_F(SuiteOverride, MessageDeDebug) {
-  const DebugMessageStatus* data_out_1 = wrapper.expect.find_as<DebugMessageStatus>("/device/debug_message/status");
+  const core::DebugMessageStatus* data_out_1 = wrapper.expect.find_as<core::DebugMessageStatus>("/device/debug_message/status");
   ASSERT_NE(data_out_1, nullptr) << "aucun message \"/device/debug_message/status\" envoyé";
   EXPECT_EQ(data_out_1->value, "override");
 }
 
+// clang-format on
 }  // namespace

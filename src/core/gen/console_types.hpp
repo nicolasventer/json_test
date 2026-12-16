@@ -24,11 +24,11 @@ template <typename T> struct ConsoleMessage
 	std::unique_ptr<Timer::TaskHandle> repeat;
 };
 
-using ConsoleEntry = std::variant<ConsoleMessage<CmdCommand>, ConsoleMessage<ConfigStatus>, ConsoleMessage<CanMessageCommand>>;
+using ConsoleEntry = std::variant<ConsoleMessage<core::CmdCommand>, ConsoleMessage<core::ConfigStatus>, ConsoleMessage<core::CanMessageCommand>>;
 
-JW_JSON_OBJECT(ConsoleMessage<CmdCommand>, topic, alias, message)
-JW_JSON_OBJECT(ConsoleMessage<ConfigStatus>, topic, alias, message)
-JW_JSON_OBJECT(ConsoleMessage<CanMessageCommand>, topic, alias, message)
+JW_JSON_OBJECT(ConsoleMessage<core::CmdCommand>, topic, alias, message)
+JW_JSON_OBJECT(ConsoleMessage<core::ConfigStatus>, topic, alias, message)
+JW_JSON_OBJECT(ConsoleMessage<core::CanMessageCommand>, topic, alias, message)
 
 // clang-format off
 JW_JSON_VARIANT_TAG(ConsoleEntry, topic, /device/cmd/command, /device/config/status, /device/can_message/command)

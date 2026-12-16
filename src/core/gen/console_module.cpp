@@ -29,22 +29,22 @@ IModuleCore& ConsoleModule::GetCore() { return core_; }
 
 void ConsoleModule::Start() { timer_.startReal(); }
 
-void ConsoleModule::SendDeviceStatusStatus(const StatusStatus& message) {
+void ConsoleModule::SendDeviceStatusStatus(const core::StatusStatus& message) {
   writeSent(messages_, kTopicStatusStatus, message);
 }
 
-void ConsoleModule::SendDeviceMeasureStatus(const MeasureStatus& message) {
+void ConsoleModule::SendDeviceMeasureStatus(const core::MeasureStatus& message) {
   writeSent(messages_, kTopicMeasureStatus, message);
 }
 
-void ConsoleModule::SendDeviceAlarmStatus(const AlarmStatus& message) {
+void ConsoleModule::SendDeviceAlarmStatus(const core::AlarmStatus& message) {
   writeSent(messages_, kTopicAlarmStatus, message);
 }
 
-void ConsoleModule::SendDeviceCanMessageStatus(const CanMessageStatus& message) {
+void ConsoleModule::SendDeviceCanMessageStatus(const core::CanMessageStatus& message) {
   writeSent(messages_, kTopicCanMessageStatus, message);
 }
 
-void ConsoleModule::SendDebugMessageStatus(const DebugMessageStatus& message) {
+void ConsoleModule::SendDebugMessageStatus(const core::DebugMessageStatus& message) {
   writeSent(messages_, kTopicDebugMessageStatus, message);
 }

@@ -55,13 +55,17 @@ bool VectorEquals(const Container& actual, Preds... preds) {
   return ok;
 }
 
+namespace utils::test {
+
 // data is an integer or a bit string. The leftmost character is the high bit.
 template <class Data>
-uint64_t fromCan(const Data& data, size_t start_bit, double resolution = 1, double offset = 0) {
+uint64_t from_can(const Data& data, size_t start_bit, double resolution = 1, double offset = 0) {
   const auto raw = std::bitset<64>(data).to_ullong();
   const auto scaled = static_cast<uint64_t>(static_cast<double>(raw) * resolution + offset);
   return scaled << start_bit;
 }
+
+}  // namespace utils::test
 
 #define EXPECT_CONTAINS(...)                                                                 \
   do {                                                                                       \

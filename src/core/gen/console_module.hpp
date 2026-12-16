@@ -12,11 +12,11 @@ class ConsoleModule : public IModuleWrapper {
   IModuleCore& GetCore() override;
   void Start() override;
 
-  void SendDeviceStatusStatus(const StatusStatus& message) override;
-  void SendDeviceMeasureStatus(const MeasureStatus& message) override;
-  void SendDeviceAlarmStatus(const AlarmStatus& message) override;
-  void SendDeviceCanMessageStatus(const CanMessageStatus& message) override;
-  void SendDebugMessageStatus(const DebugMessageStatus& message) override;
+  void SendDeviceStatusStatus(const core::StatusStatus& message) override;
+  void SendDeviceMeasureStatus(const core::MeasureStatus& message) override;
+  void SendDeviceAlarmStatus(const core::AlarmStatus& message) override;
+  void SendDeviceCanMessageStatus(const core::CanMessageStatus& message) override;
+  void SendDebugMessageStatus(const core::DebugMessageStatus& message) override;
 
  private:
   Timer timer_;

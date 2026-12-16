@@ -23,13 +23,13 @@ namespace
 	const std::map<std::string, TopicReceive> topicReceiveMap = {
 		{kTopicCmdCommand,
 			[](IModuleCore& core, ConsoleEntry& entry)
-			{ core.OnReceiveDeviceCmdCommand(std::get<ConsoleMessage<CmdCommand>>(entry).message); }},
+			{ core.OnReceiveDeviceCmdCommand(std::get<ConsoleMessage<core::CmdCommand>>(entry).message); }},
 		{kTopicConfigStatus,
 			[](IModuleCore& core, ConsoleEntry& entry)
-			{ core.OnReceiveDeviceConfigStatus(std::get<ConsoleMessage<ConfigStatus>>(entry).message); }},
+			{ core.OnReceiveDeviceConfigStatus(std::get<ConsoleMessage<core::ConfigStatus>>(entry).message); }},
 		{kTopicCanMessageCommand,
 			[](IModuleCore& core, ConsoleEntry& entry)
-			{ core.OnReceiveDeviceCanMessageCommand(std::get<ConsoleMessage<CanMessageCommand>>(entry).message); }},
+			{ core.OnReceiveDeviceCanMessageCommand(std::get<ConsoleMessage<core::CanMessageCommand>>(entry).message); }},
 	};
 
 	// Width shared by the entry list and the command history.

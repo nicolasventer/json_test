@@ -5,10 +5,10 @@ DeviceModuleCore::DeviceModuleCore(const core::Config& config) : config_(config)
 void DeviceModuleCore::SetWrapper(IModuleWrapper& wrapper)
 {
 	wrapper_ = &wrapper;
-	wrapper_->SendDebugMessageStatus(DebugMessageStatus{config_.debugMessage});
+	wrapper_->SendDebugMessageStatus(core::DebugMessageStatus{config_.debugMessage});
 }
 
-void DeviceModuleCore::OnReceiveDeviceCmdCommand(const CmdCommand& message)
+void DeviceModuleCore::OnReceiveDeviceCmdCommand(const core::CmdCommand& message)
 {
 	if (message.value == "START")
 	{
@@ -18,20 +18,20 @@ void DeviceModuleCore::OnReceiveDeviceCmdCommand(const CmdCommand& message)
 
 	// Arrêt laissé inactif : le test « Arrêt du dispositif » doit échouer.
 	// if (message.value == "STOP") {
-	//   wrapper_->SendDeviceStatusStatus(StatusStatus{CLOSED, static_cast<int>(wrapper_->GetTimer().now().count())});
+	//   wrapper_->SendDeviceStatusStatus(core::StatusStatus{core::EStateStatus::CLOSED, static_cast<int>(wrapper_->GetTimer().now().count())});
 	// }
 }
 
-void DeviceModuleCore::OnReceiveDeviceCanMessageCommand(const CanMessageCommand& message)
+void DeviceModuleCore::OnReceiveDeviceCanMessageCommand(const core::CanMessageCommand& message)
 {
 	if (wrapper_ == nullptr)
 	{
 		return;
 	}
-	wrapper_->SendDeviceCanMessageStatus(CanMessageStatus{message.id_code, message.data});
+	wrapper_->SendDeviceCanMessageStatus(core::CanMessageStatus{message.id_code, message.data});
 }
 
-void DeviceModuleCore::OnReceiveDeviceConfigStatus(const ConfigStatus& message)
+void DeviceModuleCore::OnReceiveDeviceConfigStatus(const core::ConfigStatus& message)
 {
 	config_status_ = message;
 	has_config_status_ = true;
@@ -55,8 +55,8 @@ void DeviceModuleCore::onTick(int tick_ms)
 	if (processed_ticks_ == 1)
 	{
 		const double temperature = config_status_.threshold - 5.5;
-		wrapper_->SendDeviceStatusStatus(StatusStatus{RUNNING, tick_ms});
-		wrapper_->SendDeviceMeasureStatus(MeasureStatus{temperature, 40, config_status_.limits});
+		wrapper_->SendDeviceStatusStatus(core::StatusStatus{core::EStateStatus::RUNNING, tick_ms});
+		wrapper_->SendDeviceMeasureStatus(core::MeasureStatus{temperature, 40, config_status_.limits});
 		return;
 	}
 
@@ -65,8 +65,8 @@ void DeviceModuleCore::onTick(int tick_ms)
 		const double temperature = config_status_.threshold + 0.5;
 		if (temperature > config_status_.threshold)
 		{
-			wrapper_->SendDeviceAlarmStatus(AlarmStatus{WARN, 42});
-			wrapper_->SendDeviceStatusStatus(StatusStatus{CLOSED, tick_ms});
+			wrapper_->SendDeviceAlarmStatus(core::AlarmStatus{core::EAlarmLevel::WARN, 42});
+			wrapper_->SendDeviceStatusStatus(core::StatusStatus{core::EStateStatus::CLOSED, tick_ms});
 		}
 	}
 }

@@ -25,7 +25,9 @@ class {{suite_class}} : public testing::Test {
   void SetUp() override { wrapper.Start(); }
 };
 
+// clang-format off
 {{#tests}}
+// References: [{{#references}}"{{.}}"{{^isLast}}, {{/isLast}}{{/references}}]
 TEST_F({{suite_class}}, {{method}}) {
 {{#steps}}
 {{#blank_before}}
@@ -42,15 +44,15 @@ TEST_F({{suite_class}}, {{method}}) {
 {{/is_reset}}
 {{#is_receive}}
 {{#is_can}}
-  {{type_name}} {{var_name}}{};
+  {{module_prefix}}::{{type_name}} {{var_name}}{};
   {{var_name}}.id_code = {{can.id_code}};
 {{#can.data}}
   {{var_name}}.data = {{can.data}};
 {{/can.data}}
-  core.OnReceive{{topic_pascal}}({{var_name}});
+  wrapper.GetCore().OnReceive{{topic_pascal}}({{var_name}});
 {{/is_can}}
 {{^is_can}}
-  {{type_name}} {{var_name}}{};
+  {{module_prefix}}::{{type_name}} {{var_name}}{};
 {{#fields}}
 {{#is_resize}}
   {{var_name}}.{{path}}.resize({{value}});
@@ -59,7 +61,7 @@ TEST_F({{suite_class}}, {{method}}) {
   {{var_name}}.{{path}} = {{value}};
 {{/is_resize}}
 {{/fields}}
-  core.OnReceive{{topic_pascal}}({{var_name}});
+  wrapper.GetCore().OnReceive{{topic_pascal}}({{var_name}});
 {{/is_can}}
 {{/is_receive}}
 {{#is_periodic_receive}}
@@ -69,15 +71,15 @@ TEST_F({{suite_class}}, {{method}}) {
 {{^is_stop}}
   auto {{handle_name}} = wrapper.GetTimer().executeAtEx(std::chrono::milliseconds({{ms}}), [&] {
 {{#is_can}}
-    {{type_name}} {{var_name}}{};
+    {{module_prefix}}::{{type_name}} {{var_name}}{};
     {{var_name}}.id_code = {{can.id_code}};
 {{#can.data}}
     {{var_name}}.data = {{can.data}};
 {{/can.data}}
-    core.OnReceive{{topic_pascal}}({{var_name}});
+    wrapper.GetCore().OnReceive{{topic_pascal}}({{var_name}});
 {{/is_can}}
 {{^is_can}}
-    {{type_name}} {{var_name}}{};
+    {{module_prefix}}::{{type_name}} {{var_name}}{};
 {{#fields}}
 {{#is_resize}}
     {{var_name}}.{{path}}.resize({{value}});
@@ -86,7 +88,7 @@ TEST_F({{suite_class}}, {{method}}) {
     {{var_name}}.{{path}} = {{value}};
 {{/is_resize}}
 {{/fields}}
-    core.OnReceive{{topic_pascal}}({{var_name}});
+    wrapper.GetCore().OnReceive{{topic_pascal}}({{var_name}});
 {{/is_can}}
   });
 {{/is_stop}}
@@ -99,11 +101,11 @@ TEST_F({{suite_class}}, {{method}}) {
 {{/is_sleep}}
 {{#is_expect_send}}
 {{#is_can}}
-  const {{type_name}}* {{var_name}} = wrapper.expect.find_as<{{type_name}}>(std::string({{can.topic_with_slash}}) + std::to_string({{can.id_code_number}}));
+  const {{module_prefix}}::{{type_name}}* {{var_name}} = wrapper.expect.find_as<{{module_prefix}}::{{type_name}}>(std::string({{can.topic_with_slash}}) + std::to_string({{can.id_code_number}}));
   ASSERT_NE({{var_name}}, nullptr) << "aucun message \"{{can.id_text}}\" envoyé";
 {{/is_can}}
 {{^is_can}}
-  const {{type_name}}* {{var_name}} = wrapper.expect.find_as<{{type_name}}>("{{topic_key}}");
+  const {{module_prefix}}::{{type_name}}* {{var_name}} = wrapper.expect.find_as<{{module_prefix}}::{{type_name}}>("{{topic_key}}");
   ASSERT_NE({{var_name}}, nullptr) << "aucun message \"{{topic_key}}\" envoyé";
 {{/is_can}}
 {{#fields}}
@@ -136,7 +138,7 @@ TEST_F({{suite_class}}, {{method}}) {
 {{^is_stop}}
   auto {{handle_name}} = wrapper.GetTimer().executeAtEx(std::chrono::milliseconds({{ms}}), [&] {
 {{#is_can}}
-    const {{type_name}}* {{var_name}} = wrapper.expect.find_as<{{type_name}}>(std::string({{can.topic_with_slash}}) + std::to_string({{can.id_code_number}}));
+    const {{module_prefix}}::{{type_name}}* {{var_name}} = wrapper.expect.find_as<{{module_prefix}}::{{type_name}}>(std::string({{can.topic_with_slash}}) + std::to_string({{can.id_code_number}}));
     EXPECT_NE({{var_name}}, nullptr) << "aucun message \"{{can.id_text}}\" envoyé";
     if ({{var_name}} != nullptr) {
 {{#fields}}
@@ -165,7 +167,7 @@ TEST_F({{suite_class}}, {{method}}) {
     }
 {{/is_can}}
 {{^is_can}}
-    const {{type_name}}* {{var_name}} = wrapper.expect.find_as<{{type_name}}>("{{topic_key}}");
+    const {{module_prefix}}::{{type_name}}* {{var_name}} = wrapper.expect.find_as<{{module_prefix}}::{{type_name}}>("{{topic_key}}");
     EXPECT_NE({{var_name}}, nullptr) << "aucun message \"{{topic_key}}\" envoyé";
     if ({{var_name}} != nullptr) {
 {{#fields}}
@@ -201,11 +203,11 @@ TEST_F({{suite_class}}, {{method}}) {
 {{/is_periodic_expect_send}}
 {{#is_expect_not_send}}
 {{#is_can}}
-  const {{type_name}}* {{var_name}} = wrapper.expect.find_as<{{type_name}}>(std::string({{can.topic_with_slash}}) + std::to_string({{can.id_code_number}}));
+  const {{module_prefix}}::{{type_name}}* {{var_name}} = wrapper.expect.find_as<{{module_prefix}}::{{type_name}}>(std::string({{can.topic_with_slash}}) + std::to_string({{can.id_code_number}}));
   EXPECT_EQ({{var_name}}, nullptr) << "un message \"{{can.id_text}}\" inattendu";
 {{/is_can}}
 {{^is_can}}
-  const {{type_name}}* {{var_name}} = wrapper.expect.find_as<{{type_name}}>("{{topic_key}}");
+  const {{module_prefix}}::{{type_name}}* {{var_name}} = wrapper.expect.find_as<{{module_prefix}}::{{type_name}}>("{{topic_key}}");
   EXPECT_EQ({{var_name}}, nullptr) << "un message \"{{topic_key}}\" inattendu";
 {{/is_can}}
 {{/is_expect_not_send}}
@@ -216,11 +218,11 @@ TEST_F({{suite_class}}, {{method}}) {
 {{^is_stop}}
   auto {{handle_name}} = wrapper.GetTimer().executeAtEx(std::chrono::milliseconds({{ms}}), [&] {
 {{#is_can}}
-    const {{type_name}}* {{var_name}} = wrapper.expect.find_as<{{type_name}}>(std::string({{can.topic_with_slash}}) + std::to_string({{can.id_code_number}}));
+    const {{module_prefix}}::{{type_name}}* {{var_name}} = wrapper.expect.find_as<{{module_prefix}}::{{type_name}}>(std::string({{can.topic_with_slash}}) + std::to_string({{can.id_code_number}}));
     EXPECT_EQ({{var_name}}, nullptr) << "un message \"{{can.id_text}}\" inattendu";
 {{/is_can}}
 {{^is_can}}
-    const {{type_name}}* {{var_name}} = wrapper.expect.find_as<{{type_name}}>("{{topic_key}}");
+    const {{module_prefix}}::{{type_name}}* {{var_name}} = wrapper.expect.find_as<{{module_prefix}}::{{type_name}}>("{{topic_key}}");
     EXPECT_EQ({{var_name}}, nullptr) << "un message \"{{topic_key}}\" inattendu";
 {{/is_can}}
   });
@@ -233,4 +235,5 @@ TEST_F({{suite_class}}, {{method}}) {
 }
 
 {{/tests}}
+// clang-format on
 }  // namespace

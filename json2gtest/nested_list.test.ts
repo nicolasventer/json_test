@@ -85,19 +85,19 @@ describe("listes imbriquées", () => {
 		expect(expectLines(step.fields)).toEqual([
 			"ASSERT_EQ(data_out_1->groups.size(), 1);",
 			"ASSERT_EQ(data_out_1->groups[0].limits.size(), 1);",
-			"EXPECT_EQ(data_out_1->groups[0].limits[0].level, EAlarmLevel::WARN);",
+			"EXPECT_EQ(data_out_1->groups[0].limits[0].level, core::EAlarmLevel::WARN);",
 			"EXPECT_GE(data_out_1->groups[0].limits[0].value, 30);",
 		]);
 	});
 
-	test("un nombre qui contient '.' est une égalité de double", () => {
+	test("un nombre qui contient '.' est une égalité de float", () => {
 		const step = steps([
 			["expect_send", "/device/measure/status", { temperature: 30.5, humidity: 40, ratio: ["=", 1.25], other: ["!=", 1.5] }],
 		])[0]!;
 		expect(expectLines(step.fields)).toEqual([
-			"EXPECT_DOUBLE_EQ(data_out_1->temperature, 30.5);",
+			"EXPECT_FLOAT_EQ(data_out_1->temperature, 30.5);",
 			"EXPECT_EQ(data_out_1->humidity, 40);",
-			"EXPECT_DOUBLE_EQ(data_out_1->ratio, 1.25);",
+			"EXPECT_FLOAT_EQ(data_out_1->ratio, 1.25);",
 			"EXPECT_NE(data_out_1->other, 1.5);",
 		]);
 	});
@@ -131,7 +131,7 @@ describe("listes imbriquées", () => {
 			["expect_send", "/device/measure/status", { groups: ["contains", [{ limits: ["=", [{ level: "WARN", value: ["~=", 40, 0.1] }]] }]] }],
 		])[0]!;
 		expect(nestedObject.vectors[0]!.elements[0]!.expr).toBe(
-			"item.limits.size() == 1 && item.limits[0].level == EAlarmLevel::WARN && ABS_DIFF(item.limits[0].value, 40) <= 0.1",
+			"item.limits.size() == 1 && item.limits[0].level == core::EAlarmLevel::WARN && ABS_DIFF(item.limits[0].value, 40) <= 0.1",
 		);
 
 		const listOfLists = steps([["expect_send", "/device/measure/status", { groups: ["!=", [{ rows: [[1, 2], [3]] }]] }]])[0]!;
@@ -199,7 +199,7 @@ describe("répétitions", () => {
 			["periodic_expect_send", 100, "/device/measure/status", { temperature: [">=", 20] }],
 		]);
 		expect(source).toContain(
-			"auto periodic_receive_1 = wrapper.GetTimer().executeAtEx(std::chrono::milliseconds(100), [&] {\n    ConfigStatus data_in_1{};\n    data_in_1.interval_ms = 100;\n    core.OnReceiveDeviceConfigStatus(data_in_1);\n  });",
+			"auto periodic_receive_1 = wrapper.GetTimer().executeAtEx(std::chrono::milliseconds(100), [&] {\n    core::ConfigStatus data_in_1{};\n    data_in_1.interval_ms = 100;\n    wrapper.GetCore().OnReceiveDeviceConfigStatus(data_in_1);\n  });",
 		);
 		expect(source).toContain('wrapper.expect.erase("/device/measure/status");');
 		expect(source).toContain("EXPECT_NE(data_out_1, nullptr)");
@@ -313,7 +313,7 @@ describe("absence répétée", () => {
 			["periodic_expect_not_send", 100, "/device/measure/status"],
 		]);
 		expect(source).toContain(
-			'auto periodic_expect_not_send_1 = wrapper.GetTimer().executeAtEx(std::chrono::milliseconds(100), [&] {\n    const MeasureStatus* data_out_1 = wrapper.expect.find_as<MeasureStatus>("/device/measure/status");\n    EXPECT_EQ(data_out_1, nullptr) << "un message \\"/device/measure/status\\" inattendu";\n  });',
+			'auto periodic_expect_not_send_1 = wrapper.GetTimer().executeAtEx(std::chrono::milliseconds(100), [&] {\n    const core::MeasureStatus* data_out_1 = wrapper.expect.find_as<core::MeasureStatus>("/device/measure/status");\n    EXPECT_EQ(data_out_1, nullptr) << "un message \\"/device/measure/status\\" inattendu";\n  });',
 		);
 		expect(source).not.toContain("erase");
 	});
@@ -410,5 +410,61 @@ describe("absence répétée", () => {
 		expect(source).not.toContain("erase");
 		expect(() => canRender([["periodic_expect_not_send", 100, "/device/can_message/status"]])).toThrow("attend un topic et un id");
 		expect(() => canRender([["periodic_expect_not_send", 100, "/device/can_message/status", {}]])).toThrow('"id" est requis');
+	});
+
+	test("les références précèdent TEST_F", () => {
+		const listed = mustache.render(
+			tpl,
+			toView(
+				asSuite({
+					name: "Suite",
+					use_virtual_time: true,
+					tests: [{ name: "Cas", references: ["Ref_1", "Ref_2"], steps: [["reset_expect"]] }],
+				}),
+				catalog,
+				{},
+			),
+			undefined,
+			{ escape: (value) => value },
+		);
+		expect(listed).toContain('// References: ["Ref_1", "Ref_2"]\nTEST_F(Suite, Cas)');
+		expect(listed).toContain("// clang-format off\n// References:");
+		expect(listed).toContain("// clang-format on");
+
+		const empty = render([["reset_expect"]]);
+		expect(empty).toContain("// References: []\nTEST_F(Suite, Cas)");
+		expect(() =>
+			asSuite({
+				name: "Suite",
+				use_virtual_time: true,
+				tests: [{ name: "Cas", references: ["Ref_1", 2], steps: [] }],
+			}),
+		).toThrow('"references" doit être une liste de chaînes');
+	});
+
+	test("une chaîne de bits accepte les espaces", () => {
+		const renderBits = (data: string) =>
+			mustache.render(
+				tpl,
+				toView(
+					asSuite({
+						name: "Suite",
+						use_virtual_time: true,
+						tests: [{ name: "Cas", steps: [["receive", "/device/can_message/command", { id: "ENGINE", start_bit: 4, data }]] }],
+					}),
+					asTypeCatalog({
+						CanMessageCommand: { topicList: ["/device/can_message/command"], enumFieldMap: {}, isCan: true },
+					}),
+					{ ENGINE: 7 },
+				),
+				undefined,
+				{ escape: (value) => value },
+			);
+		const source = renderBits("10 11");
+		expect(source).toContain('utils::test::from_can("1011", 4)');
+		expect(source).toContain("core::CanMessageCommand data_in_1{}");
+		expect(source).toContain("wrapper.GetCore().OnReceiveDeviceCanMessageCommand(data_in_1)");
+		expect(() => renderBits("   ")).toThrow("chaîne de 0, de 1 et d'espaces");
+		expect(() => renderBits("102")).toThrow("chaîne de 0, de 1 et d'espaces");
 	});
 });

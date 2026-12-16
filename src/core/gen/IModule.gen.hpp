@@ -20,11 +20,11 @@ public:
 	virtual IModuleCore& GetCore() = 0;
 	virtual void Start() = 0;
 
-	virtual void SendDeviceStatusStatus(const StatusStatus& message) = 0;
-	virtual void SendDeviceMeasureStatus(const MeasureStatus& message) = 0;
-	virtual void SendDeviceAlarmStatus(const AlarmStatus& message) = 0;
-	virtual void SendDeviceCanMessageStatus(const CanMessageStatus& message) = 0;
-	virtual void SendDebugMessageStatus(const DebugMessageStatus& message) = 0;
+	virtual void SendDeviceStatusStatus(const core::StatusStatus& message) = 0;
+	virtual void SendDeviceMeasureStatus(const core::MeasureStatus& message) = 0;
+	virtual void SendDeviceAlarmStatus(const core::AlarmStatus& message) = 0;
+	virtual void SendDeviceCanMessageStatus(const core::CanMessageStatus& message) = 0;
+	virtual void SendDebugMessageStatus(const core::DebugMessageStatus& message) = 0;
 };
 
 class IModuleCore
@@ -39,7 +39,7 @@ public:
 	IModuleCore& operator=(IModuleCore&&) = delete;
 
 	virtual void SetWrapper(IModuleWrapper& wrapper) = 0;
-	virtual void OnReceiveDeviceCmdCommand(const CmdCommand& message) = 0;
-	virtual void OnReceiveDeviceConfigStatus(const ConfigStatus& message) = 0;
-	virtual void OnReceiveDeviceCanMessageCommand(const CanMessageCommand& message) = 0;
+	virtual void OnReceiveDeviceCmdCommand(const core::CmdCommand& message) = 0;
+	virtual void OnReceiveDeviceConfigStatus(const core::ConfigStatus& message) = 0;
+	virtual void OnReceiveDeviceCanMessageCommand(const core::CanMessageCommand& message) = 0;
 };

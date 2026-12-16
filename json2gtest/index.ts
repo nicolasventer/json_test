@@ -11,9 +11,11 @@ type Step =
 	| ["sleep_ms", number]
 	| ["receive", string, any]
 	| ["periodic_receive", number, string, any]
+	| ["periodic_receive", "stop", string]
 	| ["periodic_receive", "stop", string, any]
 	| ["expect_send", string, any]
 	| ["periodic_expect_send", number, string, any]
+	| ["periodic_expect_send", "stop", string]
 	| ["periodic_expect_send", "stop", string, any]
 	| ["expect_not_send", string]
 	| ["expect_not_send", string, any]
@@ -558,8 +560,14 @@ function asStep(value: any, where: string): Step {
 		return ["expect_send", value[1], value[2]];
 	}
 	if (op === "periodic_receive" || op === "periodic_expect_send") {
-		if (value.length !== 4 || typeof value[2] !== "string") fail(`${where}: ${op} attend une période, un topic et des données`);
+		if ((value.length !== 3 && value.length !== 4) || typeof value[2] !== "string") {
+			fail(`${where}: ${op} attend une période, un topic et des données`);
+		}
 		const period = asPeriod(value[1], where, op);
+		if (value.length === 3) {
+			if (period !== "stop") fail(`${where}: ${op} attend une période, un topic et des données`);
+			return [op, "stop", value[2]];
+		}
 		if (period === "stop") return [op, "stop", value[2], value[3]];
 		return [op, period, value[2], value[3]];
 	}
@@ -1125,6 +1133,19 @@ function applyAbsent(
 	view.topic_key = topic;
 }
 
+// Checks the payload of a periodic stop.
+// A CAN topic requires the pgn object. Any other topic rejects that object.
+// The generated step only resets the handle, so this does not fill the view.
+function checkPeriodicStop(topic: string, payload: any, hasPayload: boolean, catalog: TypeCatalog, where: string, keyword: string): void {
+	const info = typeForTopic(catalog, topic, where);
+	if (info.isCan) {
+		if (!hasPayload) fail(`${where}: ${keyword} attend un topic et un pgn`);
+		absentPayload(payload, where);
+		return;
+	}
+	if (hasPayload) fail(`${where}: ${keyword} attend un topic`);
+}
+
 const PERIODIC_KEYWORD: Record<PeriodicKind, string> = {
 	receive: "periodic_receive",
 	expect: "periodic_expect_send",
@@ -1190,6 +1211,10 @@ function toStepView(
 		case "periodic_receive":
 			view.is_periodic_receive = true;
 			armPeriodic(view, "receive", step[1], step[2], counters, arms, where);
+			if (step[1] === "stop") {
+				checkPeriodicStop(step[2], step[3], step.length === 4, catalog, where, "periodic_receive");
+				return view;
+			}
 			applyReceive(view, step[2], step[3], counters, catalog, where);
 			return view;
 		case "expect_send":
@@ -1199,6 +1224,10 @@ function toStepView(
 		case "periodic_expect_send":
 			view.is_periodic_expect_send = true;
 			armPeriodic(view, "expect", step[1], step[2], counters, arms, where);
+			if (step[1] === "stop") {
+				checkPeriodicStop(step[2], step[3], step.length === 4, catalog, where, "periodic_expect_send");
+				return view;
+			}
 			applyExpect(view, step[2], step[3], counters, catalog, where);
 			return view;
 		case "expect_not_send":

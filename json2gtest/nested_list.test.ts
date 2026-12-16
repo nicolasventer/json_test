@@ -229,8 +229,8 @@ describe("répétitions", () => {
 		const armed = steps([
 			["periodic_receive", 100, "/device/config/status", { interval_ms: 100 }],
 			["periodic_expect_send", 100, "/device/config/status", { interval_ms: 100 }],
-			["periodic_receive", "stop", "/device/config/status", { interval_ms: 100 }],
-			["periodic_expect_send", "stop", "/device/config/status", { interval_ms: 100 }],
+			["periodic_receive", "stop", "/device/config/status"],
+			["periodic_expect_send", "stop", "/device/config/status"],
 			["periodic_receive", 100, "/device/config/status", { interval_ms: 100 }],
 		]);
 		expect(armed[2]!.is_stop).toBe(true);
@@ -243,7 +243,7 @@ describe("répétitions", () => {
 
 		const source = render([
 			["periodic_receive", 100, "/device/config/status", { interval_ms: 100 }],
-			["periodic_receive", "stop", "/device/config/status", { interval_ms: 100 }],
+			["periodic_receive", "stop", "/device/config/status"],
 		]);
 		expect(source).toContain("periodic_receive_1.reset();");
 		expect(source).not.toContain("periodic_receive_1.reset();\n  auto");
@@ -264,12 +264,25 @@ describe("répétitions", () => {
 		expect(() => steps([["periodic_receive", -5, "/device/config/status", {}]])).toThrow("période entière strictement positive");
 		expect(() => steps([["periodic_expect_send", 1.5, "/device/measure/status", {}]])).toThrow("période entière strictement positive");
 		expect(() => steps([["periodic_receive", "pause", "/device/config/status", {}]])).toThrow("période entière strictement positive");
-		expect(() => steps([["periodic_receive", "stop", "/device/config/status", {}]])).toThrow(
+		expect(() => steps([["periodic_receive", 100, "/device/config/status"]])).toThrow("période, un topic et des données");
+		expect(() => steps([["periodic_receive", "stop", "/device/config/status"]])).toThrow(
 			'aucune répétition periodic_receive active pour "/device/config/status"',
 		);
-		expect(() => steps([["periodic_expect_send", "stop", "/device/measure/status", {}]])).toThrow(
+		expect(() => steps([["periodic_expect_send", "stop", "/device/measure/status"]])).toThrow(
 			'aucune répétition periodic_expect_send active pour "/device/measure/status"',
 		);
+		expect(() =>
+			steps([
+				["periodic_receive", 100, "/device/config/status", { interval_ms: 100 }],
+				["periodic_receive", "stop", "/device/config/status", { interval_ms: 100 }],
+			]),
+		).toThrow("periodic_receive attend un topic");
+		expect(() =>
+			steps([
+				["periodic_expect_send", 100, "/device/measure/status", { temperature: 20 }],
+				["periodic_expect_send", "stop", "/device/measure/status", { temperature: 20 }],
+			]),
+		).toThrow("periodic_expect_send attend un topic");
 	});
 });
 
@@ -407,6 +420,30 @@ describe("absence répétée", () => {
 		expect(source).not.toContain("erase");
 		expect(() => canRender([["periodic_expect_not_send", 100, "/device/can_message/status"]])).toThrow("attend un topic et un pgn");
 		expect(() => canRender([["periodic_expect_not_send", 100, "/device/can_message/status", {}]])).toThrow('"pgn" est requis');
+	});
+
+	test("stop d'une répétition CAN ne retient que le pgn", () => {
+		const source = canRender([
+			["periodic_receive", 100, "/device/can_message/status", { pgn: "P_578" }],
+			["periodic_expect_send", 100, "/device/can_message/status", { pgn: "P_578" }],
+			["periodic_receive", "stop", "/device/can_message/status", { pgn: "P_578" }],
+			["periodic_expect_send", "stop", "/device/can_message/status", { pgn: "P_48545" }],
+		]);
+		expect(source).toContain("periodic_receive_1.reset();");
+		expect(source).toContain("periodic_expect_send_1.reset();");
+		expect(source).not.toContain("periodic_receive_1.reset();\n  auto");
+		expect(() =>
+			canRender([
+				["periodic_receive", 100, "/device/can_message/status", { pgn: "P_578" }],
+				["periodic_receive", "stop", "/device/can_message/status"],
+			]),
+		).toThrow("periodic_receive attend un topic et un pgn");
+		expect(() =>
+			canRender([
+				["periodic_expect_send", 100, "/device/can_message/status", { pgn: "P_578" }],
+				["periodic_expect_send", "stop", "/device/can_message/status", { pgn: "P_578", start_bit: 4 }],
+			]),
+		).toThrow('champ "start_bit" inattendu');
 	});
 
 	test("les références précèdent TEST_F", () => {

@@ -487,18 +487,18 @@ Cette section décrit les écritures qui s'écartent des règles générales.
 
 ### 11.1 Messages CAN
 
-Un message CAN s'écrit par un objet. `pgn` est le nom d'un énumérateur de `T_PgnType`, par exemple `"P_578"`. `data`, lorsqu'il est présent, est l'entier du signal, avant `resolution` et `offset`. Ce champ est un nombre ou une chaîne.
+Un message CAN s'écrit par un objet. `pgn` est le nom d'un énumérateur de `T_PgnType`, par exemple `"P_578"`. `data`, lorsqu'il est présent, est la valeur du signal, avant `resolution` et `offset`. Ce champ est un nombre ou une chaîne.
 
-| Champ        | Type             | Description                                                              |
-| ------------ | ---------------- | ------------------------------------------------------------------------ |
-| `pgn`        | chaîne           | Nom de l'énumérateur. Requis.                                            |
-| `data`       | nombre ou chaîne | Entier du signal, ou suite de bits `0`, `1` et espaces. Optionnel.      |
-| `start_bit`  | nombre           | Bit de départ, de 0 à 63. Requis si `data` est présent.                  |
-| `bit_count`  | nombre           | Largeur du signal, de 1 à 64. Requis si `data` est un nombre.            |
-| `resolution` | nombre           | Facteur de l'entier. Défaut 1. Seulement avec `data`.                    |
-| `offset`     | nombre           | Ajouté après `resolution`. Défaut 0. Seulement avec `data`.              |
+| Champ        | Type             | Description                                                                      |
+| ------------ | ---------------- | -------------------------------------------------------------------------------- |
+| `pgn`        | chaîne           | Nom de l'énumérateur. Requis.                                                    |
+| `data`       | nombre ou chaîne | Nombre du signal, ou suite de bits `0`, `1` et espaces. Optionnel.              |
+| `start_bit`  | nombre           | Bit de départ, de 0 à 63. Requis si `data` est présent.                          |
+| `bit_count`  | nombre           | Largeur du signal, de 1 à 64. Requis si `data` est un nombre.                    |
+| `resolution` | nombre           | Diviseur après soustraction de `offset`. Défaut 1, différent de 0. Avec `data`. |
+| `offset`     | nombre           | Soustrait avant la division par `resolution`. Défaut 0. Seulement avec `data`.  |
 
-Un nombre est un entier positif ou nul, au plus 2^53 - 1, et strictement inférieur à 2^bit_count. Une chaîne ne contient que `0`, `1` et des espaces. Les espaces ne comptent pas. Le caractère de gauche est le bit de poids fort. Sans `bit_count`, la largeur est la longueur de cette chaîne. Avec `bit_count`, la chaîne ne peut pas être plus longue. `start_bit` plus `bit_count` ne dépasse pas 64. `"1011"` et `11` sont le même entier lorsque `bit_count` vaut 4.
+Un nombre entier est positif ou nul, au plus 2^53 - 1, et strictement inférieur à 2^bit_count. Un nombre non entier n'est pas borné par `bit_count`. Une chaîne ne contient que `0`, `1` et des espaces. Les espaces ne comptent pas. Le caractère de gauche est le bit de poids fort. Sans `bit_count`, la largeur est la longueur de cette chaîne. Avec `bit_count`, la chaîne ne peut pas être plus longue. `start_bit` plus `bit_count` ne dépasse pas 64. `"1011"` et `11` sont le même entier lorsque `bit_count` vaut 4.
 
 Le champ `$comment` reste admis. Il documente l'objet et n'est pas un champ du message.
 
@@ -506,7 +506,7 @@ Le champ `$comment` reste admis. Il documente l'objet et n'est pas un champ du m
 
 Sans `data`, `start_bit`, `bit_count`, `resolution` et `offset` sont interdits. `receive` n'écrit pas de valeur. `expect_send` ne vérifie pas de valeur. Seul `pgn` est lu.
 
-Avec `data`, la valeur est cet entier multiplié par `resolution`, plus `offset`, puis placée à `start_bit`. `expect_send` relit cette fenêtre : il compare les `bit_count` bits du mot reçu, à `start_bit`, à la valeur attendue. `resolution` et `offset`, lorsqu'ils ne sont pas les valeurs par défaut, s'appliquent aux deux côtés.
+Avec `data`, la valeur est ce nombre moins `offset`, divisé par `resolution`. Une chaîne de bits est arrondie à l'entier le plus proche, puis placée à `start_bit`. `expect_send` relit cette fenêtre entière et la compare à la même valeur arrondie. Un nombre entier sans `resolution` ni `offset` est placé tel quel. Tout autre nombre reste flottant : `receive` arrondit seulement en écrivant le `uint64_t`, et `expect_send` compare les deux côtés sans arrondir. `resolution` et `offset`, lorsqu'ils ne sont pas les valeurs par défaut, s'appliquent aux deux côtés.
 
 ```json
 ["receive", "can_cmd", { "pgn": "P_578", "start_bit": 4, "bit_count": 4, "data": 11 }]
@@ -516,7 +516,7 @@ Avec `data`, la valeur est cet entier multiplié par `resolution`, plus `offset`
 ["receive", "can_cmd", { "pgn": "P_578", "start_bit": 4, "data": "1011" }]
 ```
 
-`receive` écrit `pgn` en valeur exacte. `data` est un entier exact, écrit en nombre ou en chaîne de bits. `resolution` et `offset`, lorsqu'ils sont écrits, sont des nombres exacts.
+`receive` écrit `pgn` en valeur exacte. Une chaîne de bits est un motif exact. Un nombre est exact. `resolution` et `offset`, lorsqu'ils sont écrits, sont des nombres exacts, et `resolution` n'est pas nul.
 
 ```json
 ["expect_send", "can_state", { "pgn": "P_578", "start_bit": 4, "bit_count": 4, "data": [">=", 11] }]

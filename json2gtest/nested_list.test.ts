@@ -287,6 +287,11 @@ describe("répétitions", () => {
 });
 
 const canCatalog = asTypeCatalog({
+	CanMessageCommand: {
+		topicList: ["/device/can_message/command"],
+		enumFieldMap: {},
+		isCan: true,
+	},
 	CanMessageStatus: {
 		topicList: ["/device/can_message/status"],
 		enumFieldMap: {},
@@ -533,6 +538,37 @@ describe("fenêtre CAN", () => {
 		]);
 		expect(source).toContain("EXPECT_GE(utils::test::masked_from_can(data_out_1->data, 4, 4), utils::test::from_can(11, 4))");
 		expect(source).toContain('EXPECT_LE(ABS_DIFF(utils::test::masked_from_can(data_out_2->data, 4, 4), utils::test::from_can("1011", 4)), 0ULL)');
+	});
+
+	test("un nombre avec resolution et offset reste flottant", () => {
+		const received = canRender([
+			["receive", "/device/can_message/command", { pgn: "P_578", start_bit: 3, bit_count: 8, resolution: 0.1, offset: 5, data: 58 }],
+		]);
+		expect(received).toContain("data_in_1.data = static_cast<uint64_t>(std::llround(utils::test::from_can(58, 0.1, 5))) << 3");
+
+		const compared = canRender([
+			["expect_send", "/device/can_message/status", { pgn: "P_578", start_bit: 3, bit_count: 8, resolution: 0.1, offset: 5, data: 58 }],
+		]);
+		expect(compared).toContain(
+			"EXPECT_FLOAT_EQ(utils::test::masked_from_can<double>(data_out_1->data, 3, 8, 0.1, 5), utils::test::from_can(58, 0.1, 5))",
+		);
+
+		const lower = canRender([
+			["expect_send", "/device/can_message/status", { pgn: "P_578", start_bit: 3, bit_count: 8, resolution: 0.1, data: [">=", 58] }],
+		]);
+		expect(lower).toContain("EXPECT_GE(utils::test::masked_from_can<double>(data_out_1->data, 3, 8, 0.1), utils::test::from_can(58, 0.1))");
+
+		const near = canRender([
+			["expect_send", "/device/can_message/status", { pgn: "P_578", start_bit: 3, bit_count: 8, resolution: 0.1, offset: 5, data: ["~=", 58, 1] }],
+		]);
+		expect(near).toContain("EXPECT_NEAR(utils::test::masked_from_can<double>(data_out_1->data, 3, 8, 0.1, 5), utils::test::from_can(58, 0.1, 5), 1)");
+
+		const fraction = canRender([["receive", "/device/can_message/command", { pgn: "P_578", start_bit: 4, bit_count: 2, data: 1.5 }]]);
+		expect(fraction).toContain("data_in_1.data = static_cast<uint64_t>(std::llround(utils::test::from_can(1.5, 1))) << 4");
+
+		expect(() =>
+			canRender([["expect_send", "/device/can_message/status", { pgn: "P_578", start_bit: 3, bit_count: 8, resolution: 0, data: 58 }]]),
+		).toThrow("différent de 0");
 	});
 
 	test("un nombre sans bit_count, ou une valeur trop large, est refusé", () => {

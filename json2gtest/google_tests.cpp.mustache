@@ -126,7 +126,12 @@ TEST_F({{suite_class}}, {{method}}) {
 {{/lhs}}
 {{/integer_near}}
 {{^integer_near}}
+{{#lhs}}
+  EXPECT_NEAR({{lhs}}, {{value}}, {{epsilon}});
+{{/lhs}}
+{{^lhs}}
   EXPECT_NEAR({{var_name}}->{{path}}, {{value}}, {{epsilon}});
+{{/lhs}}
 {{/integer_near}}
 {{/epsilon}}
 {{^epsilon}}
@@ -169,7 +174,12 @@ TEST_F({{suite_class}}, {{method}}) {
 {{/lhs}}
 {{/integer_near}}
 {{^integer_near}}
+{{#lhs}}
+      EXPECT_NEAR({{lhs}}, {{value}}, {{epsilon}});
+{{/lhs}}
+{{^lhs}}
       EXPECT_NEAR({{var_name}}->{{path}}, {{value}}, {{epsilon}});
+{{/lhs}}
 {{/integer_near}}
 {{/epsilon}}
 {{^epsilon}}

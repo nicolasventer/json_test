@@ -735,20 +735,26 @@ function pgnExpr(name: string): string {
 	return `${MODULE_PREFIX}::T_PgnType::${name}`;
 }
 
-type CanData = { literal: string; bits: string | undefined; number: number | undefined };
+type CanData = { literal: string; bits: string | undefined; number: number | undefined; integral: boolean };
 
 // Checks CAN data.
-// Spaces in a bit string are ignored. A number becomes an integer literal.
+// Spaces in a bit string are ignored. An integer stays integral. Any other finite number stays floating.
 function asData(value: any, where: string): CanData {
 	if (typeof value === "string") {
 		const bits = value.replace(/ /g, "");
 		if (!/^[01]+$/.test(bits)) fail(`${where}: "data" doit être une chaîne de 0, de 1 et d'espaces`);
-		return { literal: cppString(bits, where), bits, number: undefined };
+		return { literal: cppString(bits, where), bits, number: undefined, integral: true };
 	}
-	if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
-		fail(`${where}: "data" doit être un entier de 0 à 9007199254740991 ou une chaîne de 0, de 1 et d'espaces`);
+	if (typeof value !== "number" || !Number.isFinite(value)) {
+		fail(`${where}: "data" doit être un nombre ou une chaîne de 0, de 1 et d'espaces`);
 	}
-	return { literal: intLiteral(value), bits: undefined, number: value };
+	if (Number.isInteger(value)) {
+		if (!Number.isSafeInteger(value) || value < 0) {
+			fail(`${where}: "data" doit être un entier de 0 à 9007199254740991 ou une chaîne de 0, de 1 et d'espaces`);
+		}
+		return { literal: intLiteral(value), bits: undefined, number: value, integral: true };
+	}
+	return { literal: String(value), bits: undefined, number: value, integral: false };
 }
 
 // Checks a bit width.
@@ -767,7 +773,7 @@ function signalWidth(value: Record<string, any>, data: CanData, start: number, w
 	if (Object.hasOwn(value, "bit_count")) {
 		width = asBitCount(value.bit_count, where);
 		if (data.bits !== undefined && data.bits.length > width) fail(`${dataWhere}: "data" dépasse "bit_count"`);
-		if (data.number !== undefined && data.number >= 2 ** width) fail(`${dataWhere}: "data" ne tient pas dans "bit_count"`);
+		if (data.integral && data.number !== undefined && data.number >= 2 ** width) fail(`${dataWhere}: "data" ne tient pas dans "bit_count"`);
 	} else if (data.bits !== undefined) {
 		width = data.bits.length;
 	} else {
@@ -815,9 +821,10 @@ function epsilonLiteral(value: number): string {
 }
 
 // Checks a finite scale number.
-// resolution and offset both use it.
+// resolution is the divisor, so zero is rejected. offset may be zero.
 function asScale(value: any, name: string, where: string): number {
 	if (typeof value !== "number" || !Number.isFinite(value)) fail(`${where}: "${name}" doit être un nombre`);
+	if (name === "resolution" && value === 0) fail(`${where}: "resolution" doit être différent de 0`);
 	return value;
 }
 
@@ -847,17 +854,36 @@ function scaleArgs(resolution: number, offset: number): string[] {
 	return args;
 }
 
-// Builds a from_can call that places a signal.
+// Builds a from_can call that places a bit string or an unscaled integer.
 // Default resolution and offset are left out.
 function fromCanCall(literal: string, start: number, resolution: number, offset: number): string {
 	const args = [literal, String(start), ...scaleArgs(resolution, offset)];
 	return `utils::test::from_can(${args.join(", ")})`;
 }
 
+// Builds the double from_can call. resolution is required by that overload.
+function fromCanNumber(literal: string, resolution: number, offset: number): string {
+	const args = [literal, String(resolution)];
+	if (offset !== 0) args.push(String(offset));
+	return `utils::test::from_can(${args.join(", ")})`;
+}
+
+// Stores a scaled number into the uint64 field. The cast is here, where the type is known.
+function fromCanStore(literal: string, start: number, resolution: number, offset: number): string {
+	return `static_cast<uint64_t>(std::llround(${fromCanNumber(literal, resolution, offset)})) << ${start}`;
+}
+
 // Builds a masked_from_can call that reads the signal back out of the word.
 function fromCanExtract(varName: string, start: number, width: number, resolution: number, offset: number): string {
 	const args = [`${varName}->data`, String(start), String(width), ...scaleArgs(resolution, offset)];
 	return `utils::test::masked_from_can(${args.join(", ")})`;
+}
+
+// Reads a scaled number as a double. The window is not shifted and not rounded.
+function fromCanExtractFloat(varName: string, start: number, width: number, resolution: number, offset: number): string {
+	const args = [`${varName}->data`, String(start), String(width), String(resolution)];
+	if (offset !== 0) args.push(String(offset));
+	return `utils::test::masked_from_can<double>(${args.join(", ")})`;
 }
 
 const CAN_FIELDS = ["pgn", "start_bit", "bit_count", "data", "resolution", "offset"];
@@ -877,13 +903,19 @@ function signalComment(value: Record<string, any>): Array<[string, any]> {
 
 // Reads start_bit, the signal, and its width.
 // The width is checked even when the generated call does not print it.
-function readSignal(value: Record<string, any>, raw: any, where: string, dataWhere: string): { literal: string; start: number; width: number; resolution: number; offset: number } {
+function readSignal(
+	value: Record<string, any>,
+	raw: any,
+	where: string,
+	dataWhere: string,
+): { literal: string; start: number; width: number; resolution: number; offset: number; floating: boolean } {
 	if (!Object.hasOwn(value, "start_bit")) fail(`${where}: "start_bit" est requis`);
 	const start = asStart(value.start_bit, where);
 	const data = asData(raw, dataWhere);
 	const width = signalWidth(value, data, start, where, dataWhere);
 	const scale = readScale(value, where);
-	return { literal: data.literal, start, width, resolution: scale.resolution, offset: scale.offset };
+	const floating = data.bits === undefined && (!data.integral || scale.resolution !== 1 || scale.offset !== 0);
+	return { literal: data.literal, start, width, resolution: scale.resolution, offset: scale.offset, floating };
 }
 
 // Reads pgn and optional data for a receive.
@@ -898,7 +930,9 @@ function receivePayload(value: any, where: string): { pgn: string; data: string;
 		refuseWithoutData(value, where);
 	} else {
 		const signal = readSignal(value, value.data, where, where);
-		data = fromCanCall(signal.literal, signal.start, signal.resolution, signal.offset);
+		data = signal.floating
+			? fromCanStore(signal.literal, signal.start, signal.resolution, signal.offset)
+			: fromCanCall(signal.literal, signal.start, signal.resolution, signal.offset);
 	}
 	return {
 		pgn,
@@ -934,14 +968,19 @@ function expectPayload(value: any, varName: string, where: string): { pgn: strin
 	} else {
 		const dataCmp = asCompared(value.data, `${where}: "data"`);
 		const signal = readSignal(value, dataCmp.raw, where, `${where}: "data"`);
+		const floating = signal.floating;
 		fields.push({
 			path: "data",
-			value: fromCanCall(signal.literal, signal.start, signal.resolution, signal.offset),
-			lhs: fromCanExtract(varName, signal.start, signal.width, signal.resolution, signal.offset),
+			value: floating
+				? fromCanNumber(signal.literal, signal.resolution, signal.offset)
+				: fromCanCall(signal.literal, signal.start, signal.resolution, signal.offset),
+			lhs: floating
+				? fromCanExtractFloat(varName, signal.start, signal.width, signal.resolution, signal.offset)
+				: fromCanExtract(varName, signal.start, signal.width, signal.resolution, signal.offset),
 			isEnum: false,
-			operator: dataCmp.operator,
-			epsilon: dataCmp.epsilon === undefined ? "" : epsilonLiteral(dataCmp.epsilon),
-			integer_near: dataCmp.epsilon !== undefined,
+			operator: floating && dataCmp.operator === "EQ" ? "FLOAT_EQ" : dataCmp.operator,
+			epsilon: dataCmp.epsilon === undefined ? "" : floating ? String(dataCmp.epsilon) : epsilonLiteral(dataCmp.epsilon),
+			integer_near: dataCmp.epsilon !== undefined && !floating,
 			is_resize: false,
 			is_size: false,
 		});

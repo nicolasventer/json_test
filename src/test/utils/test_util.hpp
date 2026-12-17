@@ -5,6 +5,7 @@
 #include <bitset>
 #include <cmath>
 #include <cstdint>
+#include <ostream>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -61,6 +62,28 @@ bool VectorEquals(const Container& actual, Preds... preds) {
 
 namespace utils::test {
 
+// Integer CAN word. Prints as decimal and binary: 9 - 1001.
+struct CanWord {
+  uint64_t value{};
+
+  constexpr operator uint64_t() const { return value; }
+
+  friend CanWord operator-(CanWord a, CanWord b) { return CanWord{a.value - b.value}; }
+
+  friend std::ostream& operator<<(std::ostream& os, CanWord w) {
+    os << w.value << " - ";
+    if (w.value == 0) {
+      os << '0';
+      return os;
+    }
+    char bits[64];
+    int n = 0;
+    for (uint64_t v = w.value; v != 0; v >>= 1) bits[n++] = static_cast<char>('0' + (v & 1));
+    while (n > 0) os << bits[--n];
+    return os;
+  }
+};
+
 // (raw - offset) / resolution. The same formula for a bit string and a number.
 inline double can_scale(double raw, double resolution, double offset) {
   return (raw - offset) / resolution;
@@ -68,16 +91,16 @@ inline double can_scale(double raw, double resolution, double offset) {
 
 // Bit string. The leftmost character is the high bit.
 // Defaults 1 and 0 leave the integer unchanged. Any other scale rounds into the word.
-inline uint64_t from_can(std::string_view bits, size_t start_bit, double resolution = 1, double offset = 0) {
+inline CanWord from_can(std::string_view bits, size_t start_bit, double resolution = 1, double offset = 0) {
   const uint64_t raw = std::bitset<64>(std::string(bits)).to_ullong();
-  if (resolution == 1 && offset == 0) return raw << start_bit;
-  return static_cast<uint64_t>(std::llround(can_scale(static_cast<double>(raw), resolution, offset))) << start_bit;
+  if (resolution == 1 && offset == 0) return CanWord{raw << start_bit};
+  return CanWord{static_cast<uint64_t>(std::llround(can_scale(static_cast<double>(raw), resolution, offset))) << start_bit};
 }
 
 // Unscaled integer. The start bit stays an integer, so from_can(11, 4) does not pick the double overload.
 template <class Int, class Start, std::enable_if_t<std::is_integral_v<Int> && std::is_integral_v<Start>, int> = 0>
-uint64_t from_can(Int value, Start start_bit) {
-  return static_cast<uint64_t>(value) << static_cast<size_t>(start_bit);
+CanWord from_can(Int value, Start start_bit) {
+  return CanWord{static_cast<uint64_t>(value) << static_cast<size_t>(start_bit)};
 }
 
 // Number. No cast and no shift: the caller knows whether the result is stored or compared.
@@ -86,17 +109,17 @@ inline double from_can(double value, double resolution, double offset = 0) {
 }
 
 // Reads bit_count bits at start_bit and shifts them back. No scale.
-inline uint64_t masked_from_can(uint64_t word, size_t start_bit, size_t bit_count) {
+inline CanWord masked_from_can(uint64_t word, size_t start_bit, size_t bit_count) {
   const uint64_t mask = bit_count >= 64 ? ~uint64_t{0} : (uint64_t{1} << bit_count) - 1;
-  return ((word >> start_bit) & mask) << start_bit;
+  return CanWord{((word >> start_bit) & mask) << start_bit};
 }
 
 // Same window, for a bit string that carries a scale. Rounds into the word.
-inline uint64_t masked_from_can(uint64_t word, size_t start_bit, size_t bit_count, double resolution, double offset = 0) {
+inline CanWord masked_from_can(uint64_t word, size_t start_bit, size_t bit_count, double resolution, double offset = 0) {
   const uint64_t mask = bit_count >= 64 ? ~uint64_t{0} : (uint64_t{1} << bit_count) - 1;
   const uint64_t raw = (word >> start_bit) & mask;
-  if (resolution == 1 && offset == 0) return raw << start_bit;
-  return static_cast<uint64_t>(std::llround(can_scale(static_cast<double>(raw), resolution, offset))) << start_bit;
+  if (resolution == 1 && offset == 0) return CanWord{raw << start_bit};
+  return CanWord{static_cast<uint64_t>(std::llround(can_scale(static_cast<double>(raw), resolution, offset))) << start_bit};
 }
 
 // Same window, for a number. The result stays floating and is not shifted.

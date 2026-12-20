@@ -585,3 +585,111 @@ describe("fenêtre CAN", () => {
 		expect(() => canRender([["expect_not_send", "/device/can_message/status", { pgn: "578" }]])).toThrow("nom d'énumérateur");
 	});
 });
+
+describe("liste CAN", () => {
+	test("receive assemble les fenêtres avec |", () => {
+		const source = canRender([
+			[
+				"receive",
+				"/device/can_message/command",
+				[
+					{ pgn: "P_578", start_bit: 0, bit_count: 4, data: 5 },
+					{ pgn: "P_578", start_bit: 4, data: "1011" },
+				],
+			],
+		]);
+		expect(source).toContain("data_in_1.pgn = core::T_PgnType::P_578");
+		expect(source).toContain('data_in_1.data = utils::test::from_can(5, 0) | utils::test::from_can("1011", 4)');
+		expect(source).toContain('// { "pgn": "P_578", "start_bit": 0, "bit_count": 4, "data": 5 }');
+		expect(source).toContain('// { "pgn": "P_578", "start_bit": 4, "data": "1011" }');
+	});
+
+	test("un stockage flottant est parenthésé dans l'OU", () => {
+		const source = canRender([
+			[
+				"receive",
+				"/device/can_message/command",
+				[
+					{ pgn: "P_578", start_bit: 3, bit_count: 8, resolution: 0.1, offset: 5, data: 58 },
+					{ pgn: "P_578", start_bit: 16, bit_count: 4, data: 5 },
+				],
+			],
+		]);
+		expect(source).toContain(
+			"data_in_1.data = (static_cast<uint64_t>(std::llround(utils::test::from_can(58, 0.1, 5))) << 3) | utils::test::from_can(5, 16)",
+		);
+	});
+
+	test("expect_send compare chaque fenêtre", () => {
+		const source = canRender([
+			[
+				"expect_send",
+				"/device/can_message/status",
+				[
+					{ pgn: "P_578", start_bit: 0, bit_count: 4, data: [">=", 5] },
+					{ pgn: "P_578", start_bit: 4, data: ["~=", "1011", 0] },
+				],
+			],
+		]);
+		expect(source).toContain("EXPECT_EQ(data_out_1->pgn, core::T_PgnType::P_578)");
+		expect(source).toContain("EXPECT_GE(utils::test::masked_from_can(data_out_1->data, 0, 4), utils::test::from_can(5, 0))");
+		expect(source).toContain('EXPECT_LE(ABS_DIFF(utils::test::masked_from_can(data_out_1->data, 4, 4), utils::test::from_can("1011", 4)), 0ULL)');
+		expect(source.match(/EXPECT_EQ\(data_out_1->pgn/g)?.length).toBe(1);
+	});
+
+	test("periodic_receive et periodic_expect_send acceptent la liste", () => {
+		const source = canRender([
+			[
+				"periodic_receive",
+				100,
+				"/device/can_message/command",
+				[
+					{ pgn: "P_578", start_bit: 0, bit_count: 4, data: 5 },
+					{ pgn: "P_578", start_bit: 4, data: "1011" },
+				],
+			],
+			[
+				"periodic_expect_send",
+				100,
+				"/device/can_message/status",
+				[
+					{ pgn: "P_578", start_bit: 0, bit_count: 4, data: 5 },
+					{ pgn: "P_578", start_bit: 4, bit_count: 4, data: 11 },
+				],
+			],
+		]);
+		expect(source).toContain('data_in_1.data = utils::test::from_can(5, 0) | utils::test::from_can("1011", 4)');
+		expect(source).toContain("EXPECT_EQ(utils::test::masked_from_can(data_out_1->data, 0, 4), utils::test::from_can(5, 0))");
+		expect(source).toContain("EXPECT_EQ(utils::test::masked_from_can(data_out_1->data, 4, 4), utils::test::from_can(11, 4))");
+	});
+
+	test("une liste vide, un pgn différent ou un chevauchement est refusé", () => {
+		expect(() => canRender([["receive", "/device/can_message/command", []]])).toThrow("liste CAN vide");
+		expect(() =>
+			canRender([
+				[
+					"receive",
+					"/device/can_message/command",
+					[
+						{ pgn: "P_578", start_bit: 0, bit_count: 4, data: 5 },
+						{ pgn: "P_48545", start_bit: 4, data: "1011" },
+					],
+				],
+			]),
+		).toThrow('"pgn" doit être le même pour tous les éléments');
+		expect(() =>
+			canRender([
+				[
+					"receive",
+					"/device/can_message/command",
+					[
+						{ pgn: "P_578", start_bit: 0, bit_count: 8, data: 5 },
+						{ pgn: "P_578", start_bit: 4, data: "1011" },
+					],
+				],
+			]),
+		).toThrow("fenêtres CAN qui se chevauchent");
+		expect(() => canRender([["receive", "/device/can_message/command", [{ pgn: "P_578" }, "P_578"]]])).toThrow("objet attendu");
+		expect(() => canRender([["expect_not_send", "/device/can_message/status", [{ pgn: "P_578" }]]])).toThrow("objet attendu");
+	});
+});

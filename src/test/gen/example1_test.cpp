@@ -156,10 +156,26 @@ TEST_F(SuiteDispositif, TrameMoteur) {
   EXPECT_EQ(data_out_2->pgn, core::T_PgnType::P_578);
   EXPECT_LE(ABS_DIFF(utils::test::masked_from_can(data_out_2->data, 4, 4), utils::test::from_can("1011", 4)), 0ULL);
 
+  // Deux signaux dans la même trame
+  // { "pgn": "P_578", "start_bit": 0, "bit_count": 4, "data": 5 }
+  // { "pgn": "P_578", "start_bit": 4, "data": "1011" }
+  core::CanMessageCommand data_in_2{};
+  data_in_2.pgn = core::T_PgnType::P_578;
+  data_in_2.data = utils::test::from_can(5, 0) | utils::test::from_can("1011", 4);
+  wrapper.GetCore().OnReceiveDeviceCanMessageCommand(data_in_2);
+
+  // { "pgn": "P_578", "start_bit": 0, "bit_count": 4, "data": 5 }
+  // { "pgn": "P_578", "start_bit": 4, "bit_count": 4, "data": [">=", 11] }
+  const core::CanMessageStatus* data_out_3 = wrapper.expect.find_as<core::CanMessageStatus>(can_key("/device/can_message/status/", core::T_PgnType::P_578));
+  ASSERT_NE(data_out_3, nullptr) << "aucun message \"P_578\" envoyé";
+  EXPECT_EQ(data_out_3->pgn, core::T_PgnType::P_578);
+  EXPECT_EQ(utils::test::masked_from_can(data_out_3->data, 0, 4), utils::test::from_can(5, 0));
+  EXPECT_GE(utils::test::masked_from_can(data_out_3->data, 4, 4), utils::test::from_can(11, 4));
+
   wrapper.expect.clear();
   // { "pgn": "P_48545" }
-  const core::CanMessageStatus* data_out_3 = wrapper.expect.find_as<core::CanMessageStatus>(can_key("/device/can_message/status/", core::T_PgnType::P_48545));
-  EXPECT_EQ(data_out_3, nullptr) << "un message \"P_48545\" inattendu";
+  const core::CanMessageStatus* data_out_4 = wrapper.expect.find_as<core::CanMessageStatus>(can_key("/device/can_message/status/", core::T_PgnType::P_48545));
+  EXPECT_EQ(data_out_4, nullptr) << "un message \"P_48545\" inattendu";
 }
 
 // References: []

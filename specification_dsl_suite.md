@@ -477,7 +477,9 @@ Une suite est invalide lorsque :
 - une liste imbriquée utilise `!=`, `contains` ou `not_contains` ;
 - la période d'un `periodic_receive`, d'un `periodic_expect_send` ou d'un `periodic_expect_not_send` n'est ni un entier strictement positif ni `"stop"` ;
 - `"stop"` ne correspond à aucune répétition active de ce mot-clé pour ce topic ;
-- `config_override` est présent et n'est pas un objet.
+- `config_override` est présent et n'est pas un objet ;
+- une liste CAN est vide, contient un élément qui n'est pas un objet, ou nomme des `pgn` différents ;
+- en réception, deux éléments d'une liste CAN occupent des bits qui se chevauchent.
 
 Un champ ou un sous-champ absent de `config_override` reste valide.
 
@@ -487,7 +489,7 @@ Cette section décrit les écritures qui s'écartent des règles générales.
 
 ### 11.1 Messages CAN
 
-Un message CAN s'écrit par un objet. `pgn` est le nom d'un énumérateur de `T_PgnType`, par exemple `"P_578"`. `data`, lorsqu'il est présent, est la valeur du signal, avant `resolution` et `offset`. Ce champ est un nombre ou une chaîne.
+Un message CAN s'écrit par un objet, ou par une liste non vide de ces objets. `pgn` est le nom d'un énumérateur de `T_PgnType`, par exemple `"P_578"`. `data`, lorsqu'il est présent, est la valeur du signal, avant `resolution` et `offset`. Ce champ est un nombre ou une chaîne. Dans une liste, chaque élément nomme le même `pgn`.
 
 | Champ        | Type             | Description                                                                      |
 | ------------ | ---------------- | -------------------------------------------------------------------------------- |
@@ -500,9 +502,9 @@ Un message CAN s'écrit par un objet. `pgn` est le nom d'un énumérateur de `T_
 
 Un nombre entier est positif ou nul, au plus 2^53 - 1, et strictement inférieur à 2^bit_count. Un nombre non entier n'est pas borné par `bit_count`. Une chaîne ne contient que `0`, `1` et des espaces. Les espaces ne comptent pas. Le caractère de gauche est le bit de poids fort. Sans `bit_count`, la largeur est la longueur de cette chaîne. Avec `bit_count`, la chaîne ne peut pas être plus longue. `start_bit` plus `bit_count` ne dépasse pas 64. `"1011"` et `11` sont le même entier lorsque `bit_count` vaut 4.
 
-Le champ `$comment` reste admis. Il documente l'objet et n'est pas un champ du message.
+Le champ `$comment` reste admis. Il documente l'objet et n'est pas un champ du message. Dans une liste, chaque élément peut porter son `$comment`.
 
-`receive`, `expect_send` et l'armement de `periodic_receive` et de `periodic_expect_send` gardent leur syntaxe. L'objet CAN est l'argument de données.
+`receive`, `expect_send` et l'armement de `periodic_receive` et de `periodic_expect_send` gardent leur syntaxe. L'objet CAN, ou la liste d'objets CAN, est l'argument de données.
 
 Sans `data`, `start_bit`, `bit_count`, `resolution` et `offset` sont interdits. `receive` n'écrit pas de valeur. `expect_send` ne vérifie pas de valeur. Seul `pgn` est lu.
 
@@ -518,6 +520,12 @@ Avec `data`, la valeur est ce nombre moins `offset`, divisé par `resolution`. U
 
 `receive` écrit `pgn` en valeur exacte. Une chaîne de bits est un motif exact. Un nombre est exact. `resolution` et `offset`, lorsqu'ils sont écrits, sont des nombres exacts, et `resolution` n'est pas nul.
 
+Dans une liste, `receive` écrit le `pgn` commun une fois. Le champ `data` du message est l'OU bit à bit des valeurs de chaque élément qui porte un `data`. Un élément sans `data` n'écrit pas de bits. Si aucun élément n'a de `data`, `data` n'est pas écrit. Deux fenêtres ne peuvent pas se chevaucher.
+
+```json
+["receive", "can_cmd", [{ "pgn": "P_578", "start_bit": 0, "bit_count": 4, "data": 5 }, { "pgn": "P_578", "start_bit": 4, "data": "1011" }]]
+```
+
 ```json
 ["expect_send", "can_state", { "pgn": "P_578", "start_bit": 4, "bit_count": 4, "data": [">=", 11] }]
 ```
@@ -527,6 +535,12 @@ Avec `data`, la valeur est ce nombre moins `offset`, divisé par `resolution`. U
 ```
 
 `expect_send` accepte sur `pgn` et `data` les opérateurs de comparaison de la section 5.2.1. `start_bit`, `bit_count`, `resolution` et `offset` ne sont pas des opérateurs.
+
+Dans une liste, `expect_send` trouve la trame par le `pgn` commun et le compare une fois. Chaque élément qui porte un `data` est relu dans sa fenêtre et comparé à part.
+
+```json
+["expect_send", "can_state", [{ "pgn": "P_578", "start_bit": 0, "bit_count": 4, "data": [">=", 5] }, { "pgn": "P_578", "start_bit": 4, "data": ["~=", "1011", 0] }]]
+```
 
 ```json
 ["receive", "can_cmd", { "pgn": "P_578" }]

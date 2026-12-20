@@ -55,6 +55,14 @@
         ["receive", "/device/can_message/command", { "$comment": "Vitesse sur les bits à partir de start_bit", "pgn": "P_578", "start_bit": 4, "data": "1011" }],
         ["expect_send", "/device/can_message/status", { "pgn": "P_578", "start_bit": 4, "bit_count": 4, "data": [">=", 11] }],
         ["expect_send", "/device/can_message/status", { "pgn": "P_578", "start_bit": 4, "data": ["~=", "1011", 0] }],
+        ["receive", "/device/can_message/command", [
+          { "$comment": "Deux signaux dans la même trame", "pgn": "P_578", "start_bit": 0, "bit_count": 4, "data": 5 },
+          { "pgn": "P_578", "start_bit": 4, "data": "1011" }
+        ]],
+        ["expect_send", "/device/can_message/status", [
+          { "pgn": "P_578", "start_bit": 0, "bit_count": 4, "data": 5 },
+          { "pgn": "P_578", "start_bit": 4, "bit_count": 4, "data": [">=", 11] }
+        ]],
         ["reset_expect"],
         ["expect_not_send", "/device/can_message/status", { "pgn": "P_48545" }]
       ]

@@ -72,7 +72,7 @@ type CanView = {
 	pgn: string;
 	data: string;
 	pgn_text: string;
-	source_comment: string;
+	source_comment: string[];
 };
 
 type StepView = {
@@ -918,18 +918,57 @@ function readSignal(
 	return { literal: data.literal, start, width, resolution: scale.resolution, offset: scale.offset, floating };
 }
 
-// Reads pgn and optional data for a receive.
+// Accepts one CAN object or a non-empty list of those objects.
+// A single object keeps the step location. A list element is numbered from 0.
+function canItems(value: any, where: string): Array<{ item: any; where: string }> {
+	if (isPlainObject(value)) return [{ item: value, where }];
+	if (!Array.isArray(value)) fail(`${where}: objet ou liste attendu`);
+	if (value.length === 0) fail(`${where}: liste CAN vide`);
+	return value.map((item, index) => {
+		const itemWhere = `${where}[${index}]`;
+		if (!isPlainObject(item)) fail(`${itemWhere}: objet attendu`);
+		return { item, where: itemWhere };
+	});
+}
+
+// Rejects two receive windows that share a bit.
+// expect_send may still check overlapping windows on its own.
+function refuseOverlap(windows: Array<{ start: number; width: number }>, where: string): void {
+	for (let i = 0; i < windows.length; i++) {
+		const left = windows[i]!;
+		for (let j = i + 1; j < windows.length; j++) {
+			const right = windows[j]!;
+			if (left.start < right.start + right.width && right.start < left.start + left.width) {
+				fail(`${where}: fenêtres CAN qui se chevauchent`);
+			}
+		}
+	}
+}
+
+// Wraps a stored shift so | keeps the whole placement.
+// A from_can call stays as written.
+function orTerm(expr: string): string {
+	return expr.includes(" << ") ? `(${expr})` : expr;
+}
+
+// Reads one receive object.
 // Operators are rejected: a receive assigns exact values.
-function receivePayload(value: any, where: string): { pgn: string; data: string; source: string; comments: string[] } {
-	if (!isPlainObject(value)) fail(`${where}: objet attendu`);
+function receiveOne(
+	value: Record<string, any>,
+	where: string,
+): { pgn: string; data: string; start: number; width: number; source: string; comments: string[] } {
 	allowKeys(value, CAN_FIELDS, where);
 	if (!Object.hasOwn(value, "pgn")) fail(`${where}: "pgn" est requis`);
 	const pgn = asPgnName(value.pgn, where);
 	let data = "";
+	let start = 0;
+	let width = 0;
 	if (!Object.hasOwn(value, "data")) {
 		refuseWithoutData(value, where);
 	} else {
 		const signal = readSignal(value, value.data, where, where);
+		start = signal.start;
+		width = signal.width;
 		data = signal.floating
 			? fromCanStore(signal.literal, signal.start, signal.resolution, signal.offset)
 			: fromCanCall(signal.literal, signal.start, signal.resolution, signal.offset);
@@ -937,39 +976,72 @@ function receivePayload(value: any, where: string): { pgn: string; data: string;
 	return {
 		pgn,
 		data,
+		start,
+		width,
 		source: sourceComment(signalComment(value), where),
 		comments: commentLines(value, where),
 	};
 }
 
-// Reads an expect_send object.
+// Reads pgn and optional data for a receive.
+// A list names the same pgn. data is the bitwise OR of each written window.
+function receivePayload(value: any, where: string): { pgn: string; data: string; source: string[]; comments: string[] } {
+	const items = canItems(value, where);
+	const comments: string[] = [];
+	const source: string[] = [];
+	const parts: string[] = [];
+	const windows: Array<{ start: number; width: number }> = [];
+	let pgn: string | undefined;
+	for (const entry of items) {
+		const parsed = receiveOne(entry.item, entry.where);
+		if (pgn === undefined) pgn = parsed.pgn;
+		else if (parsed.pgn !== pgn) fail(`${entry.where}: "pgn" doit être le même pour tous les éléments`);
+		comments.push(...parsed.comments);
+		source.push(parsed.source);
+		if (parsed.data !== "") {
+			parts.push(parsed.data);
+			windows.push({ start: parsed.start, width: parsed.width });
+		}
+	}
+	refuseOverlap(windows, where);
+	const data = parts.length <= 1 ? (parts[0] ?? "") : parts.map(orTerm).join(" | ");
+	return { pgn: pgn!, data, source, comments };
+}
+
+// Builds the pgn comparison of one expect_send object.
+function pgnField(pgn: string, operator: Operator, epsilon: number | undefined): FieldView {
+	return {
+		path: "pgn",
+		value: pgnExpr(pgn),
+		lhs: "",
+		isEnum: true,
+		operator,
+		epsilon: epsilon === undefined ? "" : String(epsilon),
+		integer_near: false,
+		is_resize: false,
+		is_size: false,
+	};
+}
+
+// Reads one expect_send object.
 // pgn and data may be comparators; data is checked only when it is written.
-function expectPayload(value: any, varName: string, where: string): { pgn: string; fields: FieldView[]; source: string; comments: string[] } {
-	if (!isPlainObject(value)) fail(`${where}: objet attendu`);
+function expectOne(
+	value: Record<string, any>,
+	varName: string,
+	where: string,
+): { pgn: string; pgnView: FieldView; dataView: FieldView | undefined; source: string; comments: string[] } {
 	allowKeys(value, CAN_FIELDS, where);
 	if (!Object.hasOwn(value, "pgn")) fail(`${where}: "pgn" est requis`);
 	const pgnCmp = asCompared(value.pgn, `${where}: "pgn"`);
 	const pgn = asPgnName(pgnCmp.raw, `${where}: "pgn"`);
-	const fields: FieldView[] = [
-		{
-			path: "pgn",
-			value: pgnExpr(pgn),
-			lhs: "",
-			isEnum: true,
-			operator: pgnCmp.operator,
-			epsilon: pgnCmp.epsilon === undefined ? "" : String(pgnCmp.epsilon),
-			integer_near: false,
-			is_resize: false,
-			is_size: false,
-		},
-	];
+	let dataView: FieldView | undefined;
 	if (!Object.hasOwn(value, "data")) {
 		refuseWithoutData(value, where);
 	} else {
 		const dataCmp = asCompared(value.data, `${where}: "data"`);
 		const signal = readSignal(value, dataCmp.raw, where, `${where}: "data"`);
 		const floating = signal.floating;
-		fields.push({
+		dataView = {
 			path: "data",
 			value: floating
 				? fromCanNumber(signal.literal, signal.resolution, signal.offset)
@@ -983,26 +1055,50 @@ function expectPayload(value: any, varName: string, where: string): { pgn: strin
 			integer_near: dataCmp.epsilon !== undefined && !floating,
 			is_resize: false,
 			is_size: false,
-		});
+		};
 	}
 	return {
 		pgn,
-		fields,
+		pgnView: pgnField(pgn, pgnCmp.operator, pgnCmp.epsilon),
+		dataView,
 		source: sourceComment(signalComment(value), where),
 		comments: commentLines(value, where),
 	};
 }
 
+// Reads an expect_send object or list.
+// The pgn is compared once. Each element that writes data adds its own window check.
+function expectPayload(value: any, varName: string, where: string): { pgn: string; fields: FieldView[]; source: string[]; comments: string[] } {
+	const items = canItems(value, where);
+	const comments: string[] = [];
+	const source: string[] = [];
+	const fields: FieldView[] = [];
+	let pgn: string | undefined;
+	for (const entry of items) {
+		const parsed = expectOne(entry.item, varName, entry.where);
+		if (pgn === undefined) {
+			pgn = parsed.pgn;
+			fields.push(parsed.pgnView);
+		} else if (parsed.pgn !== pgn) {
+			fail(`${entry.where}: "pgn" doit être le même pour tous les éléments`);
+		}
+		comments.push(...parsed.comments);
+		source.push(parsed.source);
+		if (parsed.dataView !== undefined) fields.push(parsed.dataView);
+	}
+	return { pgn: pgn!, fields, source, comments };
+}
+
 // Reads an expect_not_send object.
 // Only the pgn is used to build the key.
-function absentPayload(value: any, where: string): { pgn: string; source: string; comments: string[] } {
+function absentPayload(value: any, where: string): { pgn: string; source: string[]; comments: string[] } {
 	if (!isPlainObject(value)) fail(`${where}: objet attendu`);
 	allowKeys(value, ["pgn"], where);
 	if (!Object.hasOwn(value, "pgn")) fail(`${where}: "pgn" est requis`);
 	const pgn = asPgnName(value.pgn, where);
 	return {
 		pgn,
-		source: sourceComment([["pgn", value.pgn]], where),
+		source: [sourceComment([["pgn", value.pgn]], where)],
 		comments: commentLines(value, where),
 	};
 }
@@ -1015,7 +1111,7 @@ function emptyCan(): CanView {
 		pgn: "",
 		data: "",
 		pgn_text: "",
-		source_comment: "",
+		source_comment: [],
 	};
 }
 

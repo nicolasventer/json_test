@@ -88,6 +88,10 @@ bool Timer::TaskHandle::paused() const
 
 Timer::TaskHandle::TaskHandle(Timer& timer, size_t id) : timer_(&timer), id_(id) { timer.live_handles_.push_back(this); }
 
+void Timer::CancellationToken::cancel() { cancelled_ = true; }
+
+bool Timer::CancellationToken::cancelled() const { return cancelled_; }
+
 Timer::~Timer()
 {
 	// Clear live handles so they do not cancel into a destroyed timer.
@@ -126,7 +130,11 @@ std::chrono::milliseconds Timer::now() const
 	return virtual_now_;
 }
 
-void Timer::sleep(std::chrono::milliseconds duration)
+void Timer::sleep(std::chrono::milliseconds duration) { sleepFor(duration, nullptr); }
+
+void Timer::sleep(std::chrono::milliseconds duration, const CancellationToken& token) { sleepFor(duration, &token); }
+
+void Timer::sleepFor(std::chrono::milliseconds duration, const CancellationToken* token)
 {
 	if (mode_ == Mode::Idle || duration.count() < 0)
 	{
@@ -139,6 +147,10 @@ void Timer::sleep(std::chrono::milliseconds duration)
 		const auto target = virtual_now_ + duration;
 		while (virtual_now_ < target)
 		{
+			if (token != nullptr && token->cancelled())
+			{
+				return;
+			}
 			const auto delay = timeUntilNext(virtual_now_);
 			const auto remaining = target - virtual_now_;
 			if (delay.count() == 0)
@@ -162,6 +174,11 @@ void Timer::sleep(std::chrono::milliseconds duration)
 		const auto deadline_ms = now() + duration;
 		for (;;)
 		{
+			if (token != nullptr && token->cancelled())
+			{
+				return;
+			}
+
 			const auto visible = std::min(now(), deadline_ms);
 			if (timeUntilNext(visible).count() == 0)
 			{

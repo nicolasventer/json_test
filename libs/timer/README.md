@@ -49,6 +49,18 @@ In virtual time, `virtual_now_` is incremented up to the target, stopping at eac
 
 A negative duration, or a timer that is still inactive, does nothing.
 
+`sleep(duration, token)` uses the same driver. `CancellationToken::cancel()` asks that sleep to return. `cancelled()` is true after `cancel()`. A second `cancel()` does nothing. The flag stays set. `cancel()` and `cancelled()` run on the same thread as `sleep`, typically from a callback. The caller owns the token, and it must outlive that `sleep`. Copy and move are forbidden.
+
+`sleep` checks the token between existing steps. Already cancelled at entry, it returns immediately: virtual time does not advance, and real time does not wait. In virtual time, `virtual_now_` stays at the last completed step. A callback that calls `cancel()` finishes the current poll first. Due tasks already at the current time still fire before the next check. In real time, cancel is observed after the current `sleep_for` slice. With no scheduled task, that slice can last the rest of the requested duration.
+
+```cpp
+Timer::CancellationToken stop;
+timer.executeOnceAt(std::chrono::milliseconds{100}, [&stop] {
+    stop.cancel();
+});
+timer.sleep(std::chrono::milliseconds{500}, stop);
+```
+
 ## Tasks
 
 `executeAt(period, callback)` registers a task. It becomes due at `now() + period`, then at every multiple of its period. A zero or negative period becomes 1 ms. Pass `bImmediateExecute` as `true` to move that first deadline to `now()`; the callback still runs only from `sleep`, and later fires stay one period apart.

@@ -49,6 +49,18 @@ En temps virtuel, `virtual_now_` est incrémenté jusqu'à la cible, en s'arrêt
 
 Une durée négative, ou un minuteur encore inactif, ne fait rien.
 
+`sleep(duration, token)` reprend le même moteur. `CancellationToken::cancel()` demande à ce `sleep` de revenir. `cancelled()` est vrai après `cancel()`. Un second `cancel()` ne fait rien. Le drapeau reste levé. `cancel()` et `cancelled()` s'exécutent sur le même thread que `sleep`, en général depuis une callback. L'appelant possède le jeton, et celui-ci doit survivre à ce `sleep`. Copie et déplacement sont interdits.
+
+`sleep` consulte le jeton entre les étapes existantes. Déjà annulé à l'entrée, il revient tout de suite : le temps virtuel n'avance pas, et le temps réel n'attend pas. En temps virtuel, `virtual_now_` reste à la dernière étape terminée. Une callback qui appelle `cancel()` termine d'abord le poll en cours. Les tâches déjà dues à l'instant courant partent encore avant la consultation suivante. En temps réel, l'annulation est vue après la tranche `sleep_for` en cours. Sans tâche planifiée, cette tranche peut durer le reste de la durée demandée.
+
+```cpp
+Timer::CancellationToken stop;
+timer.executeOnceAt(std::chrono::milliseconds{100}, [&stop] {
+    stop.cancel();
+});
+timer.sleep(std::chrono::milliseconds{500}, stop);
+```
+
 ## Tâches
 
 `executeAt(periode, callback)` enregistre une tâche. Elle devient due à `now() + periode`, puis à chaque multiple de sa période. Une période nulle ou négative devient 1 ms. Passer `bImmediateExecute` à `true` place cette première échéance à `now()` ; la callback s'exécute toujours seulement depuis `sleep`, et les suivantes restent espacées d'une période.

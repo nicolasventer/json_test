@@ -43,6 +43,28 @@ public:
 		size_t id_ = 0;
 	};
 
+	// Stops a sleep that was given this token. cancel() and cancelled() run on the same thread as sleep.
+	// The caller owns the token. It must outlive that sleep. Not copyable or movable.
+	class CancellationToken
+	{
+	public:
+		CancellationToken() = default;
+		~CancellationToken() = default;
+
+		// Marks the token cancelled. A second call does nothing. The flag stays set.
+		void cancel();
+		// True after cancel().
+		[[nodiscard]] bool cancelled() const;
+
+		CancellationToken(const CancellationToken&) = delete;
+		CancellationToken& operator=(const CancellationToken&) = delete;
+		CancellationToken(CancellationToken&&) = delete;
+		CancellationToken& operator=(CancellationToken&&) = delete;
+
+	private:
+		bool cancelled_ = false;
+	};
+
 	Timer() = default;
 	~Timer();
 
@@ -63,6 +85,10 @@ public:
 	// Advances virtual time, or blocks, until duration has passed, firing due tasks along the way.
 	// No-op in Idle or when duration is negative.
 	void sleep(std::chrono::milliseconds duration);
+	// Same as sleep(duration). Returns early when token is cancelled, checked between existing steps.
+	// Already cancelled at entry: returns immediately. Virtual time stays at the last completed step.
+	// A callback that calls cancel() finishes the current poll first. The caller reads token.cancelled().
+	void sleep(std::chrono::milliseconds duration, const CancellationToken& token);
 
 	// Repeating task owned by the timer.
 	// First due at now() + period, or at now() when bImmediateExecute is true. Later fires stay one period apart.
@@ -125,6 +151,7 @@ private:
 		std::chrono::milliseconds paused_at{0};
 	};
 
+	void sleepFor(std::chrono::milliseconds duration, const CancellationToken* token);
 	[[nodiscard]] std::chrono::milliseconds timeUntilNext(std::chrono::milliseconds current) const;
 	void poll();
 	void pollAt(std::chrono::milliseconds current);

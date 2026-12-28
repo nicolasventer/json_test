@@ -94,4 +94,10 @@ std::optional<result_type> call.try_get();
 ~AsyncCall();
 ```
 
-`AsyncCall` and `std::future` both retrieve a result without blocking and rethrow exceptions on the calling thread. `std::async` creates a new thread on every call. `AsyncCall` keeps one worker thread, because many calls are expected and each `std::async` would open a thread.
+### std::future
+
+`AsyncCall` and `std::future` provide the same features: retrieving the result without blocking, and rethrowing exceptions on the calling thread.
+
+**The custom implementation is required by one major difference: `std::async` creates a new thread on every call.**
+
+When many calls are expected, AsyncCall fits better than `std::async`, because it reuses one worker thread instead of opening a new thread for each call.

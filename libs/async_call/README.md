@@ -1,10 +1,28 @@
 # AsyncCall
 
-[Français](README_fr.md)
+## Description
 
-## Polling a blocking call
+AsyncCall is a **C++ library** that **runs a callable on one background thread**, one call at a time. The caller polls with `try_get()`. `F` takes no arguments and must return a value: `void` does not compile. Copy and move are forbidden.
 
-[`example.cpp`](example.cpp):
+## Features
+
+- One worker thread started by the constructor and reused for later calls
+- Non-blocking `try_get()`: `std::nullopt` while idle or in flight, or the finished value
+- First `try_get()` arms `F` and never sees that result
+- After a consumed value or rethrown exception, the next `try_get()` starts `F` again
+- Exceptions from `F` are captured on the worker and rethrown on the calling thread
+- Destructor stops and joins the thread; a blocking `F` such as `std::getline` is not cancelled
+- Unlike `std::async`, later calls reuse the same thread
+
+## Requirements
+
+- **C++17** or later
+- Standard library only (`condition_variable`, `exception`, `mutex`, `optional`, `thread`, `type_traits`, `utility`)
+- Header-only: include [`async_call.hpp`](async_call.hpp)
+
+## Example
+
+Content of [`example.cpp`](example.cpp):
 
 ```cpp
 #include "async_call.hpp"
@@ -39,48 +57,41 @@ int main()
 }
 ```
 
-```text
+**Output:**
+
+```
 what is your name?
 still waiting your name...
-Hello ada
+Hello John
 ```
 
 The terminal echo is not in this output. A longer wait adds a `still waiting your name...` line every 3 seconds.
 
-`AsyncCall<F>` keeps a thread started by the constructor. That thread waits, and calls `F` only after a `try_get()`. The caller polls the result and can do other work between polls. In the example, the program writes `what is your name?`, then `name` waits for a line on `std::cin`. Without a name, the loop writes `still waiting your name...`, then sleeps 3 seconds. With the name, it writes `Hello` followed by the name.
+The constructor starts the worker, which waits. The first `try_get()` arms the read of `std::cin` and returns `std::nullopt`, so the loop writes `still waiting your name...` and sleeps 3 seconds. The poll that later gets the name does not start `F` again, and the `break` leaves the loop, so the waiting messages stop too. Between the consumed value and the next poll, the thread waits. Nothing is running.
 
-`F` is callable with no arguments and returns a value. That return is stored in a `std::optional`: `void` does not compile.
+The name is consumed before `main` returns. The destructor then stops the worker without reading another line. Destroying `AsyncCall` while a read is still in progress blocks until `F` returns.
 
-Copy and move are forbidden.
+## Usage
 
-## try_get
+### API
 
-`try_get()` returns immediately.
+```cpp
+// Return type of F. F must be callable with no arguments and must return a value.
+using result_type = std::invoke_result_t<F>;
 
-- The first call arms `F` and returns `std::nullopt`. The thread starts the work only after the mutex is released, so this call never sees the result.
-- While the call is in progress, `try_get()` returns `std::nullopt`.
-- When the result is ready, `try_get()` consumes it and returns it. This call does not start `F` again. The next `try_get()` does.
+// Starts the worker thread. F is not called until the first try_get().
+explicit AsyncCall(F function);
 
-The first `try_get()` of `name` arms the call and does not see the name. After the 3-second sleep, the poll that gets the name does not start `F` again, and the `break` leaves the loop, so the waiting messages stop too.
+// Non-blocking poll. Returns the finished value, or rethrows the exception F threw.
+// If nothing is ready, starts a call when none is in flight and returns nullopt.
+// The first call arms F and never sees that result. Consuming a result does not start F again.
+// An exception thrown by F is captured on the worker. The try_get() that consumes that result
+// rethrows it on the calling thread. This call does not start F again. The next try_get() does.
+std::optional<result_type> call.try_get();
 
-Between the consumed value and the next poll, the thread waits. Nothing is running.
+// Requests stop, wakes the worker, and joins it. If F is running, waits until F returns.
+// A blocking call such as std::getline is not cancelled.
+~AsyncCall();
+```
 
-## Exceptions
-
-An exception thrown by `F` is captured on the worker thread. The `try_get()` that consumes that result rethrows it on the calling thread. This call does not start `F` again. The next `try_get()` does.
-
-Between that rethrow and the next poll, the thread waits. Nothing is running.
-
-## Destruction
-
-The destructor requests a stop, wakes the thread, and joins it. If `F` is running, it waits until `F` returns. A blocking call, such as `std::getline` on `std::cin`, is not cancelled.
-
-In the example, the name is consumed before `main` returns. The thread then waits for the stop, and the destructor returns without reading another line. Destroying `AsyncCall` while a read is still in progress blocks until `F` returns.
-
-## std::future
-
-`AsyncCall` and `std::future` provide the same features: retrieving the result without blocking, and rethrowing exceptions on the calling thread.
-
-**The custom implementation is required by one major difference: `std::async` creates a new thread on every call.**
-
-That model does not fit this library: many calls are expected, and each one would open a thread.
+`AsyncCall` and `std::future` both retrieve a result without blocking and rethrow exceptions on the calling thread. `std::async` creates a new thread on every call. `AsyncCall` keeps one worker thread, because many calls are expected and each `std::async` would open a thread.

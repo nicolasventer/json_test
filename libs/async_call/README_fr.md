@@ -1,10 +1,28 @@
 # AsyncCall
 
-[English](README.md)
+## Description
 
-## Sonder un appel bloquant
+AsyncCall est une **bibliothèque C++** qui **exécute un callable sur un thread d'arrière-plan**, un appel à la fois. L'appelant sonde avec `try_get()`. `F` ne prend aucun argument et doit renvoyer une valeur : `void` ne compile pas. Copie et déplacement sont interdits.
 
-[`example.cpp`](example.cpp) :
+## Fonctionnalités
+
+- Un thread de travail lancé par le constructeur et réutilisé pour les appels suivants
+- `try_get()` non bloquant : `std::nullopt` tant que l'appel est inactif ou en cours, ou la valeur terminée
+- Le premier `try_get()` arme `F` et ne voit jamais ce résultat
+- Après une valeur consommée ou une exception relancée, le `try_get()` suivant relance `F`
+- Les exceptions de `F` sont capturées sur le thread de travail et relancées sur le thread appelant
+- Le destructeur arrête et joint le thread ; un `F` bloquant comme `std::getline` n'est pas annulé
+- Contrairement à `std::async`, les appels suivants réutilisent le même thread
+
+## Prérequis
+
+- **C++17** ou plus récent
+- Bibliothèque standard seulement (`condition_variable`, `exception`, `mutex`, `optional`, `thread`, `type_traits`, `utility`)
+- En-tête seulement : inclure [`async_call.hpp`](async_call.hpp)
+
+## Exemple
+
+Contenu de [`example.cpp`](example.cpp) :
 
 ```cpp
 #include "async_call.hpp"
@@ -39,7 +57,9 @@ int main()
 }
 ```
 
-```text
+**Sortie :**
+
+```
 what is your name?
 still waiting your name...
 Hello ada
@@ -47,40 +67,31 @@ Hello ada
 
 L'écho du terminal n'est pas dans cette sortie. Une attente plus longue ajoute une ligne `still waiting your name...` toutes les 3 secondes.
 
-`AsyncCall<F>` garde un thread lancé au constructeur. Ce thread attend, et n'appelle `F` qu'après un `try_get()`. L'appelant sonde le résultat et peut faire autre chose entre deux sondages. Dans l'exemple, le programme écrit `what is your name?`, puis `name` attend une ligne sur `std::cin`. Sans nom, la boucle écrit `still waiting your name...`, puis dort 3 secondes. Avec le nom, elle écrit `Hello` suivi du nom.
+Le constructeur lance le thread de travail, qui attend. Le premier `try_get()` arme la lecture de `std::cin` et renvoie `std::nullopt`, donc la boucle écrit `still waiting your name...` et dort 3 secondes. Le sondage qui obtient ensuite le nom ne relance pas `F`, et le `break` quitte la boucle, donc les messages d'attente s'arrêtent aussi. Entre la valeur consommée et le sondage suivant, le thread attend. Rien ne tourne.
 
-`F` est appelable sans argument et renvoie une valeur. Ce retour est stocké dans un `std::optional` : `void` ne compile pas.
+Le nom est consommé avant la fin de `main`. Le destructeur arrête alors le thread sans lire une ligne de plus. Détruire `AsyncCall` pendant une lecture encore en cours bloque jusqu'au retour de `F`.
 
-Copie et déplacement sont interdits.
+## Utilisation
 
-## try_get
+### API
 
-`try_get()` revient tout de suite.
+```cpp
+// Type de retour de F. F doit être appelable sans argument et doit renvoyer une valeur.
+using result_type = std::invoke_result_t<F>;
 
-- Le premier appel arme `F` et renvoie `std::nullopt`. Le thread ne commence le travail qu'une fois le mutex relâché, donc cet appel ne voit jamais le résultat.
-- Tant que l'appel est en cours, `try_get()` renvoie `std::nullopt`.
-- Quand le résultat est prêt, `try_get()` le consomme et le renvoie. Cet appel ne relance pas `F`. Le `try_get()` suivant le fait.
+// Lance le thread de travail. F n'est pas appelée avant le premier try_get().
+explicit AsyncCall(F function);
 
-Le premier `try_get()` de `name` arme l'appel et ne voit pas le nom ; après le sommeil de 3 secondes, le sondage qui obtient le nom ne relance pas `F`, et le `break` arrête la boucle, donc aussi les messages d'attente.
+// Sondage non bloquant. Renvoie la valeur terminée, ou relance l'exception levée par F.
+// Si rien n'est prêt, démarre un appel lorsqu'aucun n'est en cours et renvoie nullopt.
+// Le premier appel arme F et ne voit jamais ce résultat. Consommer un résultat ne relance pas F.
+// Une exception levée par F est capturée sur le thread de travail. Le try_get() qui consomme ce résultat
+// la relance sur le thread appelant. Cet appel ne relance pas F. Le try_get() suivant le fait.
+std::optional<result_type> call.try_get();
 
-Entre la valeur consommée et le sondage suivant, le thread attend. Rien ne tourne.
+// Demande l'arrêt, réveille le thread de travail et le joint. Si F est en cours, attend qu'elle revienne.
+// Un appel bloquant comme std::getline n'est pas annulé.
+~AsyncCall();
+```
 
-## Exceptions
-
-Une exception levée par `F` est capturée dans le thread de travail. Le `try_get()` qui consomme ce résultat la propage sur le thread appelant. Cet appel ne relance pas `F`. Le `try_get()` suivant le fait.
-
-Entre cette exception et le sondage suivant, le thread attend. Rien ne tourne.
-
-## Destruction
-
-Le destructeur demande l'arrêt, réveille le thread et le joint. Si `F` est en cours, il attend qu'elle revienne. Un appel bloquant, comme `std::getline` sur `std::cin`, n'est pas annulé.
-
-Dans l'exemple, le nom est consommé avant la fin de `main`. Le thread attend alors l'arrêt, et le destructeur revient sans lire une ligne de plus. Détruire `AsyncCall` pendant une lecture encore en cours bloque jusqu'au retour de `F`.
-
-## std::future
-
-`AsyncCall` et `std::future` ont les mêmes fonctionnalités : récupérer le résultat sans bloquer, et relancer les exceptions sur le thread appelant.
-
-**L'implémentation custom est imposée par une différence majeure : `std::async` crée un nouveau thread à chaque appel.**
-
-Ce modèle ne convient pas à l'usage de la bibliothèque : de nombreux appels sont prévus, et chacun ouvrirait un thread.
+`AsyncCall` et `std::future` récupèrent tous deux un résultat sans bloquer et relancent les exceptions sur le thread appelant. `std::async` crée un nouveau thread à chaque appel. `AsyncCall` garde un seul thread de travail, parce que de nombreux appels sont prévus et que chaque `std::async` ouvrirait un thread.
